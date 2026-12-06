@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param,
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, NotFoundException, Param,
   Patch, Post, Req, Res, StreamableFile,
 } from "@nestjs/common";
 import type { Prisma } from "./generated/prisma/client";
@@ -181,6 +181,18 @@ export class ProjectsController {
       throw error;
     });
     return formatProject(project);
+  }
+
+  @Delete(":slug")
+  async remove(@Param("slug") slug: string, @Req() request: Request) {
+    const user = await this.auth.require(request);
+    const project = await this.database.project.findFirst({
+      where: { slug, makerId: user.id },
+      select: { id: true, slug: true },
+    });
+    if (!project) throw new NotFoundException("Only the primary owner can delete this project.");
+    await this.database.project.delete({ where: { id: project.id } });
+    return { slug: project.slug, deleted: true };
   }
 
   @Post(":slug/vote")

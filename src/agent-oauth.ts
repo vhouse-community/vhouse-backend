@@ -7,7 +7,7 @@ import { Database } from './database';
 import { Auth } from './auth';
 import type { Prisma } from './generated/prisma/client';
 
-export const agentScopes = ['vhouse:read', 'vhouse:private', 'vhouse:draft'];
+export const agentScopes = ['vhouse:manage'];
 export const publicOrigin = () => new URL(process.env.APP_ORIGIN ?? 'http://localhost:3000').origin;
 export const mcpResource = () => `${publicOrigin()}/api/mcp`;
 export const oauthIssuer = () => `${publicOrigin()}/api/oauth`;
@@ -123,9 +123,7 @@ export class AgentOAuth {
     const client = await this.provider.Client.find(String(details.params.client_id));
     const requested = new Set(String(details.params.scope ?? '').split(' '));
     const permissions = [
-      ['vhouse:read', t('Read public content and your projects, drafts and analytics.', 'خواندن محتوای عمومی و پروژه‌ها، پیش‌نویس‌ها و آمار پروژه‌های شما.')],
-      ['vhouse:private', t('Read your private messages and notifications.', 'خواندن پیام‌های خصوصی و اعلان‌های شما.')],
-      ['vhouse:draft', t('Prepare changes for your review. Publishing and sending require confirmation on vhouse.', 'آماده‌سازی تغییرات برای بررسی شما. انتشار و ارسال فقط با تأیید شما در وی‌هاوس انجام می‌شود.')],
+      ['vhouse:manage', t('Read and prepare changes only for your own projects and profile. Changes require your review on vhouse.', 'خواندن و آماده‌سازی تغییرات فقط برای پروژه‌ها و پروفایل خودتان. تغییرات در وی‌هاوس به تأیید شما نیاز دارند.')],
       ['offline_access', t('Keep the connection through a refresh token until you revoke it.', 'حفظ اتصال با توکن تمدید تا زمانی که دسترسی را لغو کنید.')],
     ].filter(([scope]) => requested.has(scope));
     return res.type('html').send(`<!doctype html><html lang="${fa?'fa':'en'}" dir="${fa?'rtl':'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${t('Connect your assistant','اتصال دستیار شما')} · vhouse</title><link rel="stylesheet" href="/mcp-consent.css"></head><body><main><a href="/mcp">vhouse</a><h1>${t('Connect your assistant','اتصال دستیار شما')}</h1><p>${escape(client?.clientName ?? details.params.client_id)}</p><p>${t('Account','حساب')}: <bdi>${escape(user.name)} (@${escape(user.handle)})</bdi></p><form method="post" action="${path}"><ul>${permissions.map(([scope,text])=>`<li><label>${details.prompt.name==='consent'?`<input type="checkbox" name="permissions" value="${scope}" ${scope==='vhouse:private'?'':'checked'}>`:''} ${text}</label></li>`).join('')}</ul><button name="decision" value="allow">${t(details.prompt.name==='login'?'Continue':'Allow connection',details.prompt.name==='login'?'ادامه':'اجازهٔ اتصال')}</button><button name="decision" value="deny">${t('Cancel','انصراف')}</button></form></main></body></html>`);

@@ -4,12 +4,10 @@ import { z } from 'zod';
 import { Database } from './database';
 import { read } from './validation';
 
-const availableScopes = ['vhouse:read', 'vhouse:private', 'vhouse:draft'] as const;
+const availableScopes = ['vhouse:manage'] as const;
 const createInput = z.object({
   name: z.string().trim().min(1, 'برای نام ایجنت ۱ تا ۸۰ نویسه وارد کنید.').max(80, 'برای نام ایجنت ۱ تا ۸۰ نویسه وارد کنید.'),
-  scopes: z.array(z.enum(availableScopes)).min(1, 'حداقل یک دسترسی انتخاب کنید.').max(availableScopes.length)
-    .refine(items => new Set(items).size === items.length, 'هر دسترسی را فقط یک بار انتخاب کنید.'),
-});
+}).strict();
 const keyPattern = /^vhak_[A-Za-z0-9_-]{43}$/;
 const keyExpiryMs = 90 * 24 * 60 * 60 * 1000;
 const lastUsedWriteIntervalMs = 15 * 60 * 1000;
@@ -44,7 +42,8 @@ export class AgentApiKeys {
   }
 
   async create(userId: string, input: unknown) {
-    const { name, scopes } = read(createInput, input);
+    const { name } = read(createInput, input);
+    const scopes = [...availableScopes];
     const token = `vhak_${randomBytes(32).toString('base64url')}`;
     const now = new Date();
     const key = await this.db.agentApiKey.create({
