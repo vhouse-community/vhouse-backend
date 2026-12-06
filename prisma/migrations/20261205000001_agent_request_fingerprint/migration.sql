@@ -1,0 +1,1 @@
+ALTER TABLE "AgentDraft" ADD COLUMN "requestHash" TEXT NOT NULL DEFAULT '';

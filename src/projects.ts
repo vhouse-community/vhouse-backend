@@ -111,6 +111,10 @@ export class ProjectsController {
   @Post()
   async create(@Body() body: unknown, @Req() request: Request) {
     const user = await this.auth.require(request);
+    return this.createForMaker(body, user);
+  }
+
+  async createForMaker(body: unknown, user: { id: string; handle: string }) {
     const { images = [], coOwnerHandles, ...input } = read(projectInput, body);
     const create = images.map((image, position) => {
       if ("id" in image) throw new BadRequestException("برای پروژه تازه باید تصویر جدید اضافه کنی.");

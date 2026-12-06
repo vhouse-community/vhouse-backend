@@ -12,7 +12,7 @@ const bodyText = z.string().trim().min(2).max(12000);
 const slug = z.string().regex(/^[a-z0-9-]{2,100}$/);
 const email = z.email().max(254).transform(v => v.toLowerCase());
 const httpUrl = z.string().max(2048).refine(v => { try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password; } catch { return false; } }, 'Use an HTTP(S) URL.');
-const articleInput = z.object({ slug, title: short, summary: z.string().trim().min(8).max(600), body: bodyText, kind: z.enum(['story', 'idea', 'podcast', 'guide']), premium: z.boolean().default(false), featured: z.boolean().default(false), published: z.boolean().default(false), audioUrl: z.union([httpUrl, z.literal('')]).default(''), projectSlug: z.string().max(120).default('') });
+export const articleInput = z.object({ slug, title: short, summary: z.string().trim().min(8).max(600), body: bodyText, kind: z.enum(['blog', 'story', 'idea', 'podcast', 'guide']), premium: z.boolean().default(false), featured: z.boolean().default(false), published: z.boolean().default(false), audioUrl: z.union([httpUrl, z.literal('')]).default(''), projectSlug: z.string().max(120).default('') });
 
 @Controller('hub')
 export class HubController {

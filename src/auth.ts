@@ -11,7 +11,7 @@ import {
 import { availability, publicContact, credentials, read, registration } from "./validation";
 
 const bioLengthError = "معرفی کوتاه باید حداکثر ۵۰۰ نویسه داشته باشد.";
-const profileUpdate = z.object({
+export const profileUpdate = z.object({
   name: registration.shape.name.optional(),
   bio: z.string({ error: bioLengthError }).trim().max(500, { error: bioLengthError }).optional(),
   skills: z.string().trim().max(200).optional(),

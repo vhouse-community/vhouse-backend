@@ -30,6 +30,8 @@ services:
       DATABASE_URL: postgresql://shipir:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/shipir
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to the frontend origin}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      OAUTH_JWKS: ${OAUTH_JWKS:?Generate OAuth signing keys with scripts/oauth-keys.mjs}
+      OAUTH_COOKIE_KEYS: ${OAUTH_COOKIE_KEYS:?Generate OAuth cookie keys with scripts/oauth-keys.mjs}
       HOST: 0.0.0.0
       PORT: "4000"
       TRUST_PROXY_HOPS: "1"

@@ -9,6 +9,10 @@ import { Database } from "./database";
 import { DashboardController, ProjectsController } from "./projects";
 import { SetupsController } from "./setups";
 import { HubController } from "./hub";
+import { McpController, mountMcp } from "./mcp";
+import { AgentOAuth } from "./agent-oauth";
+import { AgentActions } from "./agent-actions";
+import { AgentApiKeys } from "./agent-api-keys";
 import { limitWrites } from "./write-limits";
 
 @Controller()
@@ -28,9 +32,9 @@ class HealthController {
 
 @Module({
   controllers: [
-    HubController, AuthController, DashboardController, ProjectsController, MakersController, PostsController, SetupsController, HealthController,
+    McpController, HubController, AuthController, DashboardController, ProjectsController, MakersController, PostsController, SetupsController, HealthController,
   ],
-  providers: [Auth, Database],
+  providers: [Auth, Database, AgentOAuth, AgentActions, AgentApiKeys],
 })
 class AppModule {}
 
@@ -53,10 +57,22 @@ export async function createApp(logger: boolean = true) {
   app.use(cookieParser());
   app.use((request: Request, response: Response, next: NextFunction) => {
     response.setHeader("Cache-Control", "no-store");
+    const agentRoute = /^\/(mcp(?:\/|$)|oauth(?:\/|$)|\.well-known\/)/.test(request.path);
+    const hostnames = new Set([new URL(configuredOrigin).hostname]);
+    if (process.env.NODE_ENV !== 'production') { hostnames.add('localhost'); hostnames.add('127.0.0.1'); }
+    if (agentRoute && !hostnames.has(request.hostname)) {
+      response.status(403).json({ message: 'Unexpected server hostname.' });
+      return;
+    }
     const safeMethod = request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS";
     const origin = request.get("Origin");
-    const crossSite = request.get("Sec-Fetch-Site") === "cross-site";
-    if (!safeMethod && (crossSite || (origin !== undefined && !allowed.has(origin)))) {
+    const fetchSite = request.get("Sec-Fetch-Site");
+    const crossSite = fetchSite === "cross-site";
+    const originAllowed = origin !== undefined && allowed.has(origin);
+    const opaqueSameOrigin = origin === "null" && fetchSite === "same-origin";
+    // An exact allowlisted Origin is the primary CSRF signal. Use Fetch Metadata
+    // as a fallback when Origin is omitted or serialized as null by a same-origin form.
+    if (!safeMethod && (origin !== undefined ? !originAllowed && !opaqueSameOrigin : crossSite)) {
       response.status(403).json({ statusCode: 403, message: "درخواست از نشانی دیگری ارسال شده است." });
       return;
     }
@@ -65,11 +81,13 @@ export async function createApp(logger: boolean = true) {
   app.use(limitWrites());
   const projectBody = json({ limit: "4mb" });
   app.use((request: Request, response: Response, next: NextFunction) => {
-    const uploads = (request.method === "POST" && /^\/projects\/?$/i.test(request.path))
-      || (request.method === "PATCH" && /^\/projects\/[^/]+\/?$/i.test(request.path));
+    const uploads = (request.method === "POST" && /^\/(projects|mcp)\/?$/i.test(request.path))
+      || (request.method === "PATCH" && /^\/(projects|agent\/drafts)\/[^/]+\/?$/i.test(request.path));
     if (uploads) projectBody(request, response, next);
     else next();
   });
 
+  await app.get(AgentOAuth).mount(express);
+  mountMcp(express, app.get(AgentOAuth), app.get(AgentActions), app.get(Database), app.get(AgentApiKeys));
   return app;
 }

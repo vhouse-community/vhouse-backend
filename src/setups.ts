@@ -19,7 +19,7 @@ const webLink = z.string().trim().max(2048).refine((value) => {
 }, "Enter a full HTTP or HTTPS link.");
 const repositoryLink = z.string().trim().max(2048).refine(isGitHubRepository, "Enter a GitHub repository link.");
 
-const setupInput = z.object({
+export const setupInput = z.object({
   category: setupCategory,
   title: z.string().trim().min(4).max(100),
   summary: z.string().trim().min(12).max(220),

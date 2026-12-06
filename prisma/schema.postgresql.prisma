@@ -38,6 +38,8 @@ enum EventKind {
 }
 
 model User {
+  agentDrafts AgentDraft[]
+  agentApiKeys AgentApiKey[]
   id           String    @id @default(cuid())
   email        String    @unique
   handle       String    @unique
@@ -373,4 +375,54 @@ model NewsletterSchedule {
   enabled Boolean @default(false)
   nextRunAt DateTime
   lastRunAt DateTime?
+}
+
+// OAuth provider state is durable across API restarts. Tokens remain opaque.
+model OAuthRecord {
+  id String @id
+  kind String
+  payload Json
+  expiresAt DateTime?
+  grantId String?
+  userId String?
+  uid String? @unique
+  userCode String? @unique
+  @@index([kind, grantId])
+  @@index([userId, kind])
+  @@index([expiresAt])
+}
+
+model AgentDraft {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId String
+  kind String
+  payload Json
+  idempotencyKey String
+  requestHash String @default("")
+  status String @default("pending")
+  revision Int @default(1)
+  result Json?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  @@unique([userId, clientId, idempotencyKey])
+  @@index([userId, createdAt])
+}
+
+model AgentApiKey {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  keyHash    String   @unique
+  prefix     String
+  scopes     Json
+  createdAt  DateTime @default(now())
+  expiresAt  DateTime
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([userId, createdAt])
+  @@index([userId, revokedAt])
 }
