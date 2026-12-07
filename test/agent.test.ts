@@ -31,7 +31,7 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
  const registration=await request('/oauth/reg','POST',{client_name:'Integration test',redirect_uris:['http://localhost:9876/callback'],response_types:['code'],grant_types:['authorization_code','refresh_token'],token_endpoint_auth_method:'none'});
  assert.equal(registration.status,201);const client=await registration.json();
  const verifier=randomBytes(48).toString('base64url'),challenge=createHash('sha256').update(verifier).digest('base64url');
- const params=new URLSearchParams({client_id:client.client_id,redirect_uri:'http://localhost:9876/callback',response_type:'code',scope:'openid offline_access vhouse:read vhouse:draft vhouse:private',state:'test-state',code_challenge:challenge,code_challenge_method:'S256',resource:'http://localhost:3000/api/mcp',prompt:'consent'});
+ const params=new URLSearchParams({client_id:client.client_id,redirect_uri:'http://localhost:9876/callback',response_type:'code',scope:'openid offline_access vhouse:manage',state:'test-state',code_challenge:challenge,code_challenge_method:'S256',resource:'http://localhost:3000/api/mcp',prompt:'consent'});
  const noPkce=new URLSearchParams(params);noPkce.delete('code_challenge');noPkce.delete('code_challenge_method');const pkceRejected=await request('/oauth/auth?'+noPkce);assert.ok(pkceRejected.status===400 || pkceRejected.headers.get('location')?.includes('error='));
  let url='/oauth/auth?'+params,code='';
  for(let i=0;i<12;i++){
@@ -40,7 +40,7 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
   if(location){url=location;continue;}
   const html=await r.text();assert.equal(r.status,200,html);assert.ok(url.includes('/interaction/'));
   assert.match(html,/lang="fa" dir="rtl"/);assert.match(html,/آماده‌سازی تغییرات/);
-  const decision=await request(url,'POST',new URLSearchParams([['decision','allow'],['permissions','vhouse:read'],['permissions','vhouse:draft'],['permissions','offline_access']]),{Origin:'http://localhost:3000'});assert.ok([302,303].includes(decision.status));url=decision.headers.get('location')!;
+  const decision=await request(url,'POST',new URLSearchParams([['decision','allow'],['permissions','vhouse:manage'],['permissions','offline_access']]),{Origin:'http://localhost:3000'});assert.ok([302,303].includes(decision.status));url=decision.headers.get('location')!;
  }
  assert.ok(code,'authorization code was issued');
  const exchange=new URLSearchParams({client_id:client.client_id,grant_type:'authorization_code',code,redirect_uri:'http://localhost:9876/callback',code_verifier:verifier,resource:'http://localhost:3000/api/mcp'});
@@ -49,8 +49,7 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
  async function rpc(method:string,params:unknown={}){return request('/mcp','POST',{jsonrpc:'2.0',id:1,method,params},{Authorization:`Bearer ${tokens.access_token}`,Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'});}
  async function decode(response:Response){const text=await response.text();return JSON.parse(response.headers.get('content-type')?.includes('text/event-stream')?text.split('\n').find(l=>l.startsWith('data:'))!.slice(5).trim():text);}
  const init=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'integration',version:'1'}});assert.equal(init.status,200);
- const tools=await decode(await rpc('tools/list'));assert.ok(tools.result.tools.some((x:{name:string})=>x.name==='prepare_project'));assert.ok(!tools.result.tools.some((x:{name:string})=>x.name.includes('confirm')));
- const deniedPrivate=await rpc('tools/call',{name:'read_messages',arguments:{}});assert.equal(deniedPrivate.status,403);assert.match(deniedPrivate.headers.get('www-authenticate')??'',/vhouse:private/);
+ const tools=await decode(await rpc('tools/list'));assert.ok(tools.result.tools.some((x:{name:string})=>x.name==='prepare_project'));assert.ok(!tools.result.tools.some((x:{name:string})=>x.name.includes('confirm')));assert.ok(!tools.result.tools.some((x:{name:string})=>x.name==='read_messages'));
  const officialClient=new Client({name:'official-sdk-integration',version:'1'});
  await officialClient.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${tokens.access_token}`}}}));
  assert.ok((await officialClient.listTools()).tools.some(tool=>tool.name==='prepare_project'));
@@ -69,34 +68,16 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
  assert.equal((await db.project.findFirstOrThrow()).makerId,owner.id);
  const replayAfterEdit=await decode(await rpc('tools/call',args));assert.equal(JSON.parse(replayAfterEdit.result.content[0].text).id,draft.id,'edited draft retains original request identity');
  const actions=app.get(AgentActions);
- const post=await actions.prepare(owner.id,client.client_id,'post',{kind:'discussion',title:'Reviewable discussion',body:'No post should exist before confirmation.'},'integration-post-1');assert.equal(await db.post.count(),0);
- await request(`/agent/drafts/${post.id}/reject`,'POST',undefined,{Cookie:ownerCookie});assert.equal((await request(`/agent/drafts/${post.id}/confirm`,'POST',{revision:1},{Cookie:ownerCookie})).status,409);assert.equal(await db.post.count(),0);
  const outsider=await db.user.findUniqueOrThrow({where:{handle:'agent-outsider'}});
  await assert.rejects(actions.prepare(outsider.id,client.client_id,'project_update',{slug:(await db.project.findFirstOrThrow()).slug,project:payload},'integration-forbidden-1'));
- await assert.rejects(actions.prepare(owner.id,client.client_id,'article',{slug:'not-editor',title:'A blog article',summary:'A useful article summary',body:'This should require editor privileges.',kind:'blog'},'integration-article-1'));
- // All action families reuse existing ownership/validation inside the review transaction.
+ // Every supported action reuses existing ownership/validation inside the review transaction.
  async function apply(kind:Parameters<AgentActions['prepare']>[2],payload:unknown,key:string){const d=await actions.prepare(owner.id,client.client_id,kind,payload,key);return actions.confirm(owner.id,d.id,1);}
  await apply('profile',{bio:'Prepared by an assistant and approved by the maker.'},'integration-profile-1');
  assert.match((await db.user.findUniqueOrThrow({where:{id:owner.id}})).bio,/approved/);
- const publishedPost=await apply('post',{kind:'discussion',title:'Approved discussion',body:'A discussion published after review.'},'integration-post-2') as {id:string};
- const reply=await apply('reply',{postId:publishedPost.id,body:'A reviewed reply to the discussion.'},'integration-reply-1') as {id:string};assert.ok(await db.reply.findUnique({where:{id:reply.id}}));
  await apply('project_update',{slug:(await db.project.findFirstOrThrow()).slug,project:{...payload,description:'The approved updated project description.'}},'integration-edit-1');
- await apply('post',{kind:'update',projectSlug:(await db.project.findFirstOrThrow()).slug,title:'Progress update',body:'Approved progress from the project owner.'},'integration-build-1');
- await apply('group',{slug:'agent-group',name:'Agent review group',description:'A test group prepared by an assistant.',kind:'topic',capacity:3},'integration-group-1');
- await apply('group_post',{slug:'agent-group',title:'Hello group',body:'A reviewed group discussion.'},'integration-group-post-1');
- const group=await db.communityGroup.findUniqueOrThrow({where:{slug:'agent-group'}});assert.ok(group.id);
- const membership=await actions.prepare(outsider.id,client.client_id,'membership',{slug:'agent-group',active:true},'integration-join-1');await actions.confirm(outsider.id,membership.id,1);
- assert.equal(await db.groupMember.count({where:{groupId:group.id}}),2);
- const setup=await apply('setup',{category:'prompts',title:'Reviewed prompt workflow',summary:'A useful reviewed workflow for independent makers.',workflow:'Ask a question, prepare a draft, review the details and confirm.'},'integration-setup-1') as {url:string};const setupId=setup.url.split('/').at(-1)!;
- await apply('setup_vote',{setupId,voted:true},'integration-setup-vote-1');assert.equal((await db.setup.findUniqueOrThrow({where:{id:setupId}})).voteCount,1);
- await apply('project_vote',{slug:(await db.project.findFirstOrThrow()).slug,voted:true},'integration-project-vote-1');
- await apply('post_vote',{postId:publishedPost.id,active:true},'integration-post-vote-1');
- await apply('reply_vote',{replyId:reply.id,active:true},'integration-reply-vote-1');
- await apply('follow',{handle:'agent-outsider',active:true},'integration-follow-1');
- await apply('bookmark',{postId:publishedPost.id,active:true},'integration-bookmark-1');
- await apply('report',{postId:publishedPost.id,reason:'Fictional report for the review flow test.'},'integration-report-1');
- const message=await actions.prepare(owner.id,client.client_id,'message',{handle:'agent-outsider',body:'An approved test message, stored only in this temporary database.'},'integration-message-1');assert.equal(await db.message.count(),0);await actions.confirm(owner.id,message.id,1);assert.equal(await db.message.count(),1);
- process.env.COMMUNITY_ADMIN_HANDLES='agent-owner';await apply('article',{slug:'agent-blog',title:'A reviewed blog post',summary:'A blog article approved in the review flow.',body:'A fictional blog article in the isolated integration database.',kind:'blog',published:true},'integration-blog-1');assert.equal((await db.article.findUniqueOrThrow({where:{slug:'agent-blog'}})).published,true);delete process.env.COMMUNITY_ADMIN_HANDLES;
+ assert.match((await db.project.findFirstOrThrow()).description,/approved updated/);
+ await apply('project_delete',{slug:(await db.project.findFirstOrThrow()).slug},'integration-delete-1');
+ assert.equal(await db.project.count(),0);
  const refresh=await request('/oauth/token','POST',new URLSearchParams({grant_type:'refresh_token',client_id:client.client_id,refresh_token:tokens.refresh_token,resource:'http://localhost:3000/api/mcp'}));assert.equal(refresh.status,200);const renewed=await refresh.json();assert.ok(renewed.refresh_token);assert.notEqual(renewed.refresh_token,tokens.refresh_token);
  const connections=await (await request('/agent/connections')).json();assert.equal(connections.length,1);
  assert.equal((await request(`/agent/connections/${connections[0].id}`,'DELETE',undefined,{Cookie:outsiderCookie})).status,404);
