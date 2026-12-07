@@ -74,6 +74,19 @@ test("maker collaboration profiles and ideas without product links", async (t) =
   assert.equal((await renamed.json()).handle, "owner-renamed");
   assert.equal((await request("/makers/owner-renamed")).status, 200);
   assert.equal((await request("/auth/me", "PATCH", { handle: owner.handle }, ownerCookie)).status, 200);
+  const notAnImage = Buffer.from("<svg/>").toString("base64");
+  assert.equal((await request("/auth/me", "PATCH", { avatar: { data: notAnImage } }, ownerCookie)).status, 400);
+  const photo = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0xff, 0xd9]).toString("base64");
+  const withPhoto = await request("/auth/me", "PATCH", { avatar: { data: photo } }, ownerCookie);
+  assert.equal(withPhoto.status, 200);
+  assert.equal((await withPhoto.json()).avatarMimeType, "image/jpeg");
+  const photoResponse = await request(`/makers/${owner.handle}/avatar`);
+  assert.equal(photoResponse.status, 200);
+  assert.match(photoResponse.headers.get("content-type") ?? "", /^image\/jpeg/);
+  const cleared = await request("/auth/me", "PATCH", { avatar: null }, ownerCookie);
+  assert.equal(cleared.status, 200);
+  assert.equal((await cleared.json()).avatarMimeType, null);
+  assert.equal((await request(`/makers/${owner.handle}/avatar`)).status, 404);
   for (const stage of ["idea", "building"]) {
     const idea = await request("/projects", "POST", { ...project, stage, website: "" }, ownerCookie);
     assert.equal(idea.status, 201);

@@ -49,6 +49,8 @@ model User {
   lookingFor   String    @default("")
   availability String    @default("not_looking")
   contactUrl   String    @default("")
+  avatarMimeType String?
+  avatarData     Bytes?
   passwordHash String?
   createdAt    DateTime  @default(now())
   projects     Project[]
