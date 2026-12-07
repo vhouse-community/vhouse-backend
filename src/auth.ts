@@ -13,6 +13,7 @@ import { availability, publicContact, credentials, read, registration } from "./
 const bioLengthError = "معرفی کوتاه باید حداکثر ۵۰۰ نویسه داشته باشد.";
 export const profileUpdate = z.object({
   name: registration.shape.name.optional(),
+  handle: registration.shape.handle.optional(),
   bio: z.string({ error: bioLengthError }).trim().max(500, { error: bioLengthError }).optional(),
   skills: z.string().trim().max(200).optional(),
   lookingFor: z.string().trim().max(500).optional(),
@@ -138,10 +139,15 @@ export class AuthController {
   @Patch("me")
   async updateMe(@Body() body: unknown, @Req() request: Request) {
     const { id } = await this.auth.require(request);
-    return this.database.user.update({
-      where: { id },
-      data: read(profileUpdate, body),
-      select: makerSelect,
-    });
+    try {
+      return await this.database.user.update({
+        where: { id },
+        data: read(profileUpdate, body),
+        select: makerSelect,
+      });
+    } catch (error) {
+      if (!isConflict(error)) throw error;
+      throw new ConflictException("این نام کاربری قبلاً استفاده شده است.");
+    }
   }
 }

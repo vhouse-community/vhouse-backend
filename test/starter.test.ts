@@ -68,6 +68,12 @@ test("maker collaboration profiles and ideas without product links", async (t) =
   assert.equal(Object.hasOwn(publicMaker, "email"), false);
   assert.equal((await request("/auth/me", "PATCH", { contactUrl: "" }, ownerCookie)).status, 200);
   assert.equal((await (await request(`/makers/${owner.handle}`)).json()).contactUrl, "");
+  assert.equal((await request("/auth/me", "PATCH", { handle: "Bad Handle" }, ownerCookie)).status, 400);
+  const renamed = await request("/auth/me", "PATCH", { handle: "Owner-Renamed" }, ownerCookie);
+  assert.equal(renamed.status, 200);
+  assert.equal((await renamed.json()).handle, "owner-renamed");
+  assert.equal((await request("/makers/owner-renamed")).status, 200);
+  assert.equal((await request("/auth/me", "PATCH", { handle: owner.handle }, ownerCookie)).status, 200);
   for (const stage of ["idea", "building"]) {
     const idea = await request("/projects", "POST", { ...project, stage, website: "" }, ownerCookie);
     assert.equal(idea.status, 201);
