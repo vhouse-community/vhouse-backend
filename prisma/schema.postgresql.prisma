@@ -49,6 +49,7 @@ model User {
   lookingFor   String    @default("")
   availability String    @default("not_looking")
   contactUrl   String    @default("")
+  aiStack      Json      @default("[]")
   passwordHash String?
   createdAt    DateTime  @default(now())
   projects     Project[]
@@ -96,6 +97,7 @@ model Project {
   website     String
   repositoryUrl String?
   tags        Json
+  aiStack     Json      @default("[]")
   art         String
   businessModel String @default("free")
   monthlyRevenue Int?

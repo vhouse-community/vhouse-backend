@@ -42,4 +42,5 @@ export const makerSelect = {
   lookingFor: true,
   availability: true,
   contactUrl: true,
+  aiStack: true,
 } satisfies Prisma.UserSelect;

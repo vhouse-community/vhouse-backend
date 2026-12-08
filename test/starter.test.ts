@@ -62,9 +62,20 @@ test("maker collaboration profiles and ideas without product links", async (t) =
   const profileChange = await request("/auth/me", "PATCH", collaboration, ownerCookie);
   assert.equal(profileChange.status, 200);
   assert.equal((await profileChange.json()).contactUrl, collaboration.contactUrl);
+  const stack = [
+    { id: "anthropic/claude-sonnet-4-5", name: "Claude Sonnet 4.5", kind: "model" },
+    { id: "harness/codex", name: "Codex", kind: "harness" },
+    { id: "anthropic/claude-sonnet-4-5", name: "Claude Sonnet 4.5", kind: "model" },
+  ];
+  const stackChange = await request("/auth/me", "PATCH", { aiStack: stack }, ownerCookie);
+  assert.equal(stackChange.status, 200);
+  assert.deepEqual((await stackChange.json()).aiStack, stack.slice(0, 2));
+  assert.equal((await request("/auth/me", "PATCH", { aiStack: [{ id: "x", name: "Bad", kind: "framework" }] }, ownerCookie)).status, 400);
+  assert.equal((await request("/auth/me", "PATCH", { aiStack: Array.from({ length: 13 }, (_, index) => ({ id: `custom/${index}`, name: `Tool ${index}`, kind: "other" })) }, ownerCookie)).status, 400);
   const publicMaker = await (await request(`/makers/${owner.handle}`)).json();
   assert.equal(publicMaker.skills, collaboration.skills);
   assert.equal(publicMaker.availability, "open");
+  assert.deepEqual(publicMaker.aiStack, stack.slice(0, 2));
   assert.equal(Object.hasOwn(publicMaker, "email"), false);
   assert.equal((await request("/auth/me", "PATCH", { contactUrl: "" }, ownerCookie)).status, 200);
   assert.equal((await (await request(`/makers/${owner.handle}`)).json()).contactUrl, "");
@@ -78,6 +89,18 @@ test("maker collaboration profiles and ideas without product links", async (t) =
   const noLink = await request("/projects", "POST", { ...project, stage: "idea", website: undefined }, ownerCookie);
   assert.equal(noLink.status, 201);
   await app.get(Database).project.delete({ where: { slug: (await noLink.json()).slug } });
+  const builtProject = await request("/projects", "POST", {
+    ...project,
+    stage: "idea",
+    aiStack: [{ id: "openai/gpt-5", name: "GPT-5", kind: "model" }, { id: "harness/claude-code", name: "Claude Code", kind: "harness" }],
+  }, ownerCookie);
+  assert.equal(builtProject.status, 201);
+  const built = await builtProject.json();
+  assert.deepEqual(built.aiStack, [
+    { id: "openai/gpt-5", name: "GPT-5", kind: "model" },
+    { id: "harness/claude-code", name: "Claude Code", kind: "harness" },
+  ]);
+  await app.get(Database).project.delete({ where: { slug: built.slug } });
   for (const stage of ["beta", "live", "growing", "open-source"]) {
     assert.equal((await request("/projects", "POST", { ...project, stage, website: "" }, ownerCookie)).status, 400);
   }

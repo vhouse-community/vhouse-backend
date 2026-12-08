@@ -8,7 +8,7 @@ import { Database, isConflict, makerSelect } from "./database";
 import {
   cookieOptions, hashPassword, newToken, readToken, sessionCookie, sessionDuration, tokenHash, verifyPassword,
 } from "./identity";
-import { availability, publicContact, credentials, read, registration } from "./validation";
+import { availability, publicContact, credentials, read, registration, aiStack } from "./validation";
 
 const bioLengthError = "معرفی کوتاه باید حداکثر ۵۰۰ نویسه داشته باشد.";
 export const profileUpdate = z.object({
@@ -18,6 +18,7 @@ export const profileUpdate = z.object({
   lookingFor: z.string().trim().max(500).optional(),
   availability: availability.optional(),
   contactUrl: publicContact.optional(),
+  aiStack: aiStack.optional(),
 }).refine((value) => Object.values(value).some((item) => item !== undefined), {
   error: "Provide at least one profile field.",
 });

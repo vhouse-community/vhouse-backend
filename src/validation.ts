@@ -71,6 +71,15 @@ const uploadedImage = z.object({
   return { data: bytes, mimeType: webp ? "image/webp" : "image/jpeg" };
 });
 
+export const aiToolKind = z.enum(["model", "harness", "other"]);
+export const aiToolInput = z.object({
+  id: z.string().trim().min(1, { error: "شناسهٔ ابزار را وارد کنید." }).max(120),
+  name: text(1, 80, "نام ابزار باید ۱ تا ۸۰ نویسه باشد."),
+  kind: aiToolKind,
+});
+export const aiStack = z.array(aiToolInput).max(12, "حداکثر ۱۲ مدل یا ایجنت اضافه کنید.")
+  .transform((items) => items.filter((item, index) => items.findIndex((other) => other.id === item.id) === index));
+
 export const projectInput = z.object({
   name: text(2, 80, "نام پروژه باید ۲ تا ۸۰ نویسه داشته باشد."),
   tagline: text(5, 160, "معرفی کوتاه باید ۵ تا ۱۶۰ نویسه داشته باشد."),
@@ -86,6 +95,7 @@ export const projectInput = z.object({
   repositoryUrl: z.string().trim().max(2048).refine(isGitHubRepository, { error: "لینک کامل مخزن GitHub رو وارد کن." }).nullish(),
   images: z.array(z.union([z.object({ id: z.cuid() }).strict(), uploadedImage])).max(5, "حداکثر ۵ تصویر اضافه کن.").optional(),
   coOwnerHandles: z.array(handle).transform((items) => [...new Set(items)]).optional(),
+  aiStack: aiStack.optional(),
   tags: z.array(text(1, 32, "طول هر برچسب باید ۱ تا ۳۲ نویسه باشد.")).max(8)
     .transform((items) => [...new Set(items)]),
 }).refine((value) => ["idea", "building"].includes(value.stage) || Boolean(value.website), {
