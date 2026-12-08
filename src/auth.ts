@@ -8,17 +8,19 @@ import { Database, isConflict, makerSelect } from "./database";
 import {
   cookieOptions, hashPassword, newToken, readToken, sessionCookie, sessionDuration, tokenHash, verifyPassword,
 } from "./identity";
-import { availability, publicContact, credentials, read, registration, aiStack } from "./validation";
+import { availability, avatarImage, publicContact, credentials, read, registration, aiStack } from "./validation";
 
 const bioLengthError = "معرفی کوتاه باید حداکثر ۵۰۰ نویسه داشته باشد.";
 export const profileUpdate = z.object({
   name: registration.shape.name.optional(),
+  handle: registration.shape.handle.optional(),
   bio: z.string({ error: bioLengthError }).trim().max(500, { error: bioLengthError }).optional(),
   skills: z.string().trim().max(200).optional(),
   lookingFor: z.string().trim().max(500).optional(),
   availability: availability.optional(),
   contactUrl: publicContact.optional(),
   aiStack: aiStack.optional(),
+  avatar: avatarImage.nullable().optional(),
 }).refine((value) => Object.values(value).some((item) => item !== undefined), {
   error: "Provide at least one profile field.",
 });
@@ -139,10 +141,21 @@ export class AuthController {
   @Patch("me")
   async updateMe(@Body() body: unknown, @Req() request: Request) {
     const { id } = await this.auth.require(request);
-    return this.database.user.update({
-      where: { id },
-      data: read(profileUpdate, body),
-      select: makerSelect,
-    });
+    const { avatar, ...fields } = read(profileUpdate, body);
+    try {
+      return await this.database.user.update({
+        where: { id },
+        data: {
+          ...fields,
+          ...(avatar === undefined ? {} : avatar === null
+            ? { avatarData: null, avatarMimeType: null }
+            : { avatarData: avatar.data, avatarMimeType: avatar.mimeType }),
+        },
+        select: makerSelect,
+      });
+    } catch (error) {
+      if (!isConflict(error)) throw error;
+      throw new ConflictException("این نام کاربری قبلاً استفاده شده است.");
+    }
   }
 }

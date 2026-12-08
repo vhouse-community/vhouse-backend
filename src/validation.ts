@@ -55,21 +55,29 @@ export function projectRepository(repositoryUrl: string | null, website: string)
 }
 
 const maxProjectImageBytes = 512 * 1024;
+const maxAvatarBytes = 256 * 1024;
 const imageError = "تصویر باید WebP یا JPEG معتبر و حداکثر ۵۱۲ کیلوبایت باشد.";
-const uploadedImage = z.object({
-  data: z.base64({ error: imageError }).max(Math.ceil(maxProjectImageBytes / 3) * 4, imageError),
-}).transform(({ data }, context) => {
-  const bytes = Buffer.from(data, "base64");
-  const webp = bytes.length >= 20 && bytes.toString("latin1", 0, 4) === "RIFF"
-    && bytes.toString("latin1", 8, 12) === "WEBP" && bytes.readUInt32LE(4) === bytes.length - 8;
-  const jpeg = bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8
-    && bytes[2] === 0xff && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
-  if (bytes.length > maxProjectImageBytes || (!webp && !jpeg)) {
-    context.addIssue({ code: "custom", message: imageError });
-    return z.NEVER;
-  }
-  return { data: bytes, mimeType: webp ? "image/webp" : "image/jpeg" };
-});
+const avatarError = "عکس پروفایل باید WebP یا JPEG معتبر و حداکثر ۲۵۶ کیلوبایت باشد.";
+
+function uploadedImageSchema(maxBytes: number, error: string) {
+  return z.object({
+    data: z.base64({ error }).max(Math.ceil(maxBytes / 3) * 4, error),
+  }).transform(({ data }, context) => {
+    const bytes = Buffer.from(data, "base64");
+    const webp = bytes.length >= 20 && bytes.toString("latin1", 0, 4) === "RIFF"
+      && bytes.toString("latin1", 8, 12) === "WEBP" && bytes.readUInt32LE(4) === bytes.length - 8;
+    const jpeg = bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8
+      && bytes[2] === 0xff && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
+    if (bytes.length > maxBytes || (!webp && !jpeg)) {
+      context.addIssue({ code: "custom", message: error });
+      return z.NEVER;
+    }
+    return { data: bytes, mimeType: webp ? "image/webp" : "image/jpeg" };
+  });
+}
+
+const uploadedImage = uploadedImageSchema(maxProjectImageBytes, imageError);
+export const avatarImage = uploadedImageSchema(maxAvatarBytes, avatarError);
 
 export const aiToolKind = z.enum(["model", "harness", "other"]);
 export const aiToolInput = z.object({

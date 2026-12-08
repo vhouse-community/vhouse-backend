@@ -50,6 +50,8 @@ model User {
   availability String    @default("not_looking")
   contactUrl   String    @default("")
   aiStack      Json      @default("[]")
+  avatarMimeType String?
+  avatarData     Bytes?
   passwordHash String?
   createdAt    DateTime  @default(now())
   projects     Project[]

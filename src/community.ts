@@ -1,8 +1,8 @@
 import {
-  Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, Post, Query, Req,
+  Body, Controller, ForbiddenException, Get, Inject, NotFoundException, Param, Post, Query, Req, Res, StreamableFile,
 } from "@nestjs/common";
 import type { Prisma } from "./generated/prisma/client";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import { Auth } from "./auth";
 import { Database, makerSelect } from "./database";
 import { formatProject, projectInclude, projectOwnedBy } from "./projects";
@@ -26,6 +26,17 @@ export class MakersController {
       projectCount: _count.projects + _count.coOwnedProjects,
       postCount: _count.posts,
     })).sort((a, b) => b.projectCount - a.projectCount);
+  }
+
+  @Get(":handle/avatar")
+  async avatar(@Param("handle") handle: string, @Res({ passthrough: true }) response: Response) {
+    const user = await this.database.user.findUnique({
+      where: { handle },
+      select: { avatarData: true, avatarMimeType: true },
+    });
+    if (!user?.avatarData || !user.avatarMimeType) throw new NotFoundException("این تصویر پیدا نشد.");
+    response.setHeader("Cache-Control", "private, max-age=0, must-revalidate");
+    return new StreamableFile(Buffer.from(user.avatarData), { type: user.avatarMimeType });
   }
 
   @Get(":handle")

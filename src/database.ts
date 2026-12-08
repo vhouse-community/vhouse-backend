@@ -43,4 +43,5 @@ export const makerSelect = {
   availability: true,
   contactUrl: true,
   aiStack: true,
+  avatarMimeType: true,
 } satisfies Prisma.UserSelect;
