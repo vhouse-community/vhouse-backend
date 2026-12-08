@@ -77,7 +77,7 @@ test("vhouse API stores accounts, projects, votes, posts and browser-day totals"
   const registered = await request("/auth/register", "POST", owner, undefined, "http://localhost:3000");
   assert.equal(registered.status, 201);
   const ownerCookie = cookie(registered);
-  assert.deepEqual(await registered.json(), { bio: "", handle: owner.handle, name: owner.name, skills: "", lookingFor: "", availability: "not_looking", contactUrl: "", avatarMimeType: null });
+  assert.deepEqual(await registered.json(), { bio: "", handle: owner.handle, name: owner.name, skills: "", lookingFor: "", availability: "not_looking", contactUrl: "", aiStack: [], avatarMimeType: null });
   assert.equal((await request("/auth/register", "POST", owner)).status, 409);
   assert.equal((await request("/auth/login", "POST", { ...owner, password: "wrong-passphrase" })).status, 401);
 
