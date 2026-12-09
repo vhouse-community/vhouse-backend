@@ -24,6 +24,18 @@ services:
       DATABASE_URL: postgresql://shipir:vhouse_local_only@postgres:5432/shipir_dev
       APP_ORIGIN: http://localhost:${WEB_PORT:-3100}
       COOKIE_SECURE: "false"
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-}
+      AUTH_CODE_PEPPER: ${AUTH_CODE_PEPPER:-}
+      OAUTH_STATE_SECRET: ${OAUTH_STATE_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      # Optional outbound proxy for environments where the container cannot reach a provider directly.
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NODE_USE_ENV_PROXY: ${NODE_USE_ENV_PROXY:-}
+      NO_PROXY: ${NO_PROXY_OVERRIDE:-localhost,127.0.0.1,::1,postgres,api.resend.com}
       TRUST_PROXY_HOPS: "1"
       HOST: 0.0.0.0
       PORT: "4000"

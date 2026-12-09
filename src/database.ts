@@ -6,7 +6,7 @@ import { Prisma, PrismaClient } from "./generated/prisma/client";
 
 function databaseAdapter(url: string) {
   if (/^postgres(?:ql)?:\/\//.test(url)) {
-    return new PrismaPg({ connectionString: url, connectionTimeoutMillis: 5_000 });
+    return new PrismaPg({ connectionString: url, connectionTimeoutMillis: 15_000 });
   }
   if (!url.startsWith("file:")) {
     throw new Error("DATABASE_URL must point to a SQLite file or PostgreSQL database.");

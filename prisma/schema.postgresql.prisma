@@ -53,6 +53,7 @@ model User {
   avatarMimeType String?
   avatarData     Bytes?
   passwordHash String?
+  emailVerifiedAt DateTime?
   createdAt    DateTime  @default(now())
   projects     Project[]
   coOwnedProjects Project[] @relation("ProjectCoOwners")
@@ -75,6 +76,7 @@ model User {
   articles Article[]
   subscription Subscription?
   reports Report[]
+  authIdentities AuthIdentity[]
 }
 
 model Session {
@@ -85,6 +87,31 @@ model Session {
 
   @@index([expiresAt])
   @@index([userId])
+}
+
+model AuthIdentity {
+  id             String   @id @default(cuid())
+  provider       String
+  providerUserId String
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+}
+
+model EmailVerification {
+  email        String   @id
+  name         String
+  handle       String
+  passwordHash String
+  codeHash     String
+  expiresAt    DateTime
+  lastSentAt   DateTime @default(now())
+  attempts     Int      @default(0)
+
+  @@index([expiresAt])
 }
 
 model Project {

@@ -10,6 +10,7 @@ import { createApp } from '../src/app';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { AgentActions } from '../src/agent-actions';
 import { Database } from '../src/database';
+import { registerAccount, verificationMailbox } from './auth-helpers';
 
 test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed changes', {timeout:120000}, async t=>{
  const dir=await mkdtemp(join(tmpdir(),'vhouse-agent-'));t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -25,7 +26,8 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
   for(const cookie of r.headers.getSetCookie()){const pair=cookie.split(';')[0];jar.set(pair.split('=')[0],pair);}
   return r;
  }
- async function register(handle:string){const r=await request('/auth/register','POST',{handle,email:`${handle}@example.test`,name:handle,password:'test-password-123'},{Cookie:''});assert.equal(r.status,201);return r.headers.getSetCookie()[0].split(';')[0];}
+ const mailbox=verificationMailbox(t);
+ async function register(handle:string){return registerAccount(mailbox,(path,body)=>request(path,'POST',body,{Cookie:''}),{handle,email:`${handle}@example.test`,name:handle,password:'test-password-123'});}
  const ownerCookie=await register('agent-owner');const owner=await app.get(Database).user.findUniqueOrThrow({where:{handle:'agent-owner'}});
  const outsiderCookie=await register('agent-outsider');jar.set('shipir_session',ownerCookie);
  const registration=await request('/oauth/reg','POST',{client_name:'Integration test',redirect_uris:['http://localhost:9876/callback'],response_types:['code'],grant_types:['authorization_code','refresh_token'],token_endpoint_auth_method:'none'});

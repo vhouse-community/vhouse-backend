@@ -4,6 +4,7 @@ import { json, type Application, type NextFunction, type Request, type Response 
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import { Auth, AuthController } from "./auth";
+import { SocialAuthController } from "./social-auth";
 import { AiCatalog, CatalogController } from "./catalog";
 import { MakersController, PostsController } from "./community";
 import { Database } from "./database";
@@ -33,7 +34,7 @@ class HealthController {
 
 @Module({
   controllers: [
-    McpController, HubController, AuthController, DashboardController, ProjectsController, MakersController, PostsController, SetupsController, CatalogController, HealthController,
+    McpController, HubController, AuthController, SocialAuthController, DashboardController, ProjectsController, MakersController, PostsController, SetupsController, CatalogController, HealthController,
   ],
   providers: [Auth, Database, AiCatalog, AgentOAuth, AgentActions, AgentApiKeys],
 })

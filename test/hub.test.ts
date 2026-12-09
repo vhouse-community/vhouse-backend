@@ -6,6 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/app';
+import { registerAccount, verificationMailbox } from './auth-helpers';
 
 test('community permissions, nested replies, idempotent votes and premium access', { timeout: 90000 }, async t => {
  const dir=await mkdtemp(join(tmpdir(),'vhouse-hub-'));
@@ -17,7 +18,8 @@ test('community permissions, nested replies, idempotent votes and premium access
  execFileSync('prisma',['db','push'],{stdio:'pipe'});
  const app=await createApp(false);t.after(()=>app.close());await app.listen(0,'127.0.0.1');const base=await app.getUrl();
  async function request(path:string,method='GET',body?:unknown,cookie='') {return fetch(`${base}${path}`,{method,headers:{'Content-Type':'application/json',Cookie:cookie},body:body===undefined?undefined:JSON.stringify(body)});}
- async function register(handle:string) {const r=await request('/auth/register','POST',{handle,email:`${handle}@example.test`,name:handle,password:'test-password-123'});assert.equal(r.status,201);return r.headers.get('set-cookie')!.split(';')[0];}
+ const mailbox=verificationMailbox(t);
+ async function register(handle:string) {return registerAccount(mailbox,(path,body)=>request(path,'POST',body),{handle,email:`${handle}@example.test`,name:handle,password:'test-password-123'});}
  const guest=await request('/hub/me');assert.equal(guest.status,200);assert.equal(await guest.json(),null);
  const editor=await register('editor-test'),member=await register('member-test');
  const created=await request('/posts','POST',{kind:'discussion',title:'A test discussion',body:'Testing the community API with ownership checks.'},editor);assert.equal(created.status,201);const post=await created.json();

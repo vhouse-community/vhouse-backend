@@ -23,6 +23,8 @@ export class HubController {
   onModuleDestroy() { if (this.digestTimer) clearInterval(this.digestTimer); }
   private async runScheduledDigest() {
     if (process.env.NODE_ENV === 'production') return;
+    const due = await this.db.newsletterSchedule.findUnique({ where: { id: 'weekly' }, select: { enabled: true, nextRunAt: true } });
+    if (!due?.enabled || due.nextRunAt > new Date()) return;
     await this.db.$transaction(async tx => {
       if (/^postgres/.test(process.env.DATABASE_URL ?? '')) await tx.$queryRaw`SELECT id FROM "NewsletterSchedule" WHERE id = 'weekly' FOR UPDATE`;
       const schedule = await tx.newsletterSchedule.findUnique({ where: { id: 'weekly' } });

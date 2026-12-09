@@ -15,7 +15,7 @@ export function limitWrites(now: () => number = Date.now): RequestHandler {
     if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return next();
 
     const path = request.path.toLowerCase().replace(/\/$/, "");
-    const bucket = /^\/auth\/(login|register)$/.test(path) ? "auth" :
+    const bucket = /^\/auth\/(login|register(?:\/(?:resend|verify))?)$/.test(path) ? "auth" :
       /^\/projects\/[^/]+\/event$/.test(path) ? "event" : "content";
     const key = `${bucket}:${request.ip ?? "unknown"}`;
     const at = now();

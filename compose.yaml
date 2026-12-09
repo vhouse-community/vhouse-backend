@@ -30,6 +30,14 @@ services:
       DATABASE_URL: postgresql://shipir:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/shipir
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to the frontend origin}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-}
+      AUTH_CODE_PEPPER: ${AUTH_CODE_PEPPER:-}
+      OAUTH_STATE_SECRET: ${OAUTH_STATE_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       OAUTH_JWKS: ${OAUTH_JWKS:?Generate OAuth signing keys with scripts/oauth-keys.mjs}
       OAUTH_COOKIE_KEYS: ${OAUTH_COOKIE_KEYS:?Generate OAuth cookie keys with scripts/oauth-keys.mjs}
       HOST: 0.0.0.0
