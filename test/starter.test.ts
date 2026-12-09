@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { createApp } from "../src/app";
 import { Database } from "../src/database";
 import { shiftDay, tehranDay, tehranWeekStart } from "../src/time";
+import { registerAccount, verificationMailbox } from "./auth-helpers";
 
 const owner = {
   email: "owner@example.com",
@@ -25,14 +26,6 @@ const project = {
   website: "https://example.com",
   tags: ["TypeScript"],
 };
-
-function cookie(response: Response) {
-  const header = response.headers.get("set-cookie");
-  assert.ok(header);
-  assert.match(header, /HttpOnly/i);
-  assert.match(header, /SameSite=Lax/i);
-  return header.split(";")[0];
-}
 
 test("maker collaboration profiles and ideas without product links", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "vhouse-starter-"));
@@ -52,7 +45,7 @@ test("maker collaboration profiles and ideas without product links", async (t) =
     if (body) headers.set("Content-Type", "application/json");
     return fetch(`${base}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
   }
-  const ownerCookie = cookie(await request("/auth/register", "POST", owner));
+  const ownerCookie = await registerAccount(verificationMailbox(t), (path, body) => request(path, "POST", body), owner);
   const collaboration = { skills: "TypeScript, طراحی", lookingFor: "A designer to test an idea", availability: "open", contactUrl: "https://example.com/contact" };
   assert.equal((await request("/auth/me", "PATCH", collaboration)).status, 401);
   assert.equal((await request("/auth/me", "PATCH", { contactUrl: "javascript:alert(1)" }, ownerCookie)).status, 400);

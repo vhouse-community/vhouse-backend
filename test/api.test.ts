@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { createApp } from "../src/app";
 import { Database } from "../src/database";
 import { shiftDay, tehranDay, tehranWeekStart } from "../src/time";
+import { registerAccount, verificationMailbox, verifyAccount } from "./auth-helpers";
 
 const owner = {
   email: "owner@example.com",
@@ -74,11 +75,15 @@ test("vhouse API stores accounts, projects, votes, posts and browser-day totals"
   const rejectedOrigin = await request("/auth/register", "POST", owner, undefined, "https://other.example");
   assert.equal(rejectedOrigin.status, 403);
 
-  const registered = await request("/auth/register", "POST", owner, undefined, "http://localhost:3000");
-  assert.equal(registered.status, 201);
-  const ownerCookie = cookie(registered);
-  assert.deepEqual(await registered.json(), { bio: "", handle: owner.handle, name: owner.name, skills: "", lookingFor: "", availability: "not_looking", contactUrl: "", aiStack: [], avatarMimeType: null });
-  assert.equal((await request("/auth/register", "POST", owner)).status, 409);
+  const mailbox = verificationMailbox(t);
+  const post = (path: string, body: object) => request(path, "POST", body, undefined, "http://localhost:3000");
+  const registered = await post("/auth/register", owner);
+  assert.equal(registered.status, 202);
+  assert.equal(registered.headers.get("set-cookie"), null);
+  assert.equal((await post("/auth/register", owner)).status, 429);
+  assert.equal((await post("/auth/register/verify", { email: owner.email, code: "000000" })).status, 401);
+  const ownerCookie = await verifyAccount(mailbox, post, owner);
+  assert.equal((await post("/auth/register", owner)).status, 409);
   assert.equal((await request("/auth/login", "POST", { ...owner, password: "wrong-passphrase" })).status, 401);
 
   const invalid = await request("/projects", "POST", { ...project, website: "javascript:alert(1)" }, ownerCookie);
@@ -101,11 +106,9 @@ test("vhouse API stores accounts, projects, votes, posts and browser-day totals"
   assert.equal(updatedProject.stage, "beta");
   assert.equal(updatedProject.githubUrl, repositoryUrl);
 
-  const other = await request("/auth/register", "POST", {
+  const otherCookie = await registerAccount(mailbox, post, {
     ...owner, email: "other@example.com", name: "سازنده دوم", handle: "other",
   });
-  assert.equal(other.status, 201);
-  const otherCookie = cookie(other);
   assert.equal((await request(path, "PATCH", project, otherCookie)).status, 403);
 
   const vote = () => request(`${path}/vote`, "POST", { voted: true }, otherCookie);

@@ -20,6 +20,8 @@ Run `npm test` for integration tests and `npm run build` to compile. `GET /healt
 
 For production, set `DATABASE_URL` to PostgreSQL and run `npm run db:migrate`. Set the deployed frontend origin in `APP_ORIGIN` and enable secure session cookies for HTTPS. Build with the production database configuration before starting the compiled API. The [deployment guide](https://github.com/vhouse-community/vhouse/blob/main/docs/DEPLOYMENT.md) covers Caddy and backups.
 
+Manual sign-up sends a six-digit email code through Resend. Configure `RESEND_API_KEY`, a verified `RESEND_FROM` address, and independent random `AUTH_CODE_PEPPER` and `OAUTH_STATE_SECRET` values. Google and GitHub sign-in are enabled by `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET`. Set each provider callback to `{APP_ORIGIN}/api/auth/oauth/{provider}/callback`, using `google` or `github` as the provider.
+
 ## Collaboration profiles and early ideas
 
 `PATCH /auth/me` accepts optional `skills` (200 characters), `lookingFor` (500 characters), `availability` (`not_looking`, `open`, `cofounder`, `feedback`), and `contactUrl` (public HTTP(S) URL, or empty to remove). These fields appear in public maker responses; account email remains private. Apply migration `20261203000002_add_maker_collaboration` for existing PostgreSQL deployments.

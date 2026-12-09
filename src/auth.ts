@@ -1,5 +1,5 @@
 import {
-  Body, ConflictException, Controller, Get, HttpCode, Inject, Injectable, Patch, Post,
+  Body, ConflictException, Controller, Get, HttpCode, HttpException, Inject, Injectable, Patch, Post,
   Req, Res, UnauthorizedException,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
@@ -9,8 +9,14 @@ import {
   cookieOptions, hashPassword, newToken, readToken, sessionCookie, sessionDuration, tokenHash, verifyPassword,
 } from "./identity";
 import { availability, avatarImage, publicContact, credentials, read, registration, aiStack } from "./validation";
+import { newVerificationCode, sendVerificationEmail, verificationCodeHash, verifyCodeHash } from "./verification-email";
 
 const bioLengthError = "معرفی کوتاه باید حداکثر ۵۰۰ نویسه داشته باشد.";
+const registrationEmail = z.object({ email: registration.shape.email });
+const registrationCode = z.object({ email: registration.shape.email, code: z.string().regex(/^\d{6}$/) });
+const verificationLifetime = 10 * 60 * 1000;
+const resendDelay = 60 * 1000;
+const maxVerificationAttempts = 5;
 export const profileUpdate = z.object({
   name: registration.shape.name.optional(),
   handle: registration.shape.handle.optional(),
@@ -90,20 +96,134 @@ export class AuthController {
   ) {}
 
   @Post("register")
-  async register(@Body() body: unknown, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+  @HttpCode(202)
+  async register(@Body() body: unknown) {
     const { password, ...profile } = read(registration, body);
+    const now = new Date();
+    await this.database.emailVerification.deleteMany({ where: { expiresAt: { lte: now } } });
+    const existing = await this.database.user.findFirst({
+      where: { OR: [{ email: profile.email }, { handle: profile.handle }] },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException("این ایمیل یا نام کاربری قبلاً ثبت شده است.");
+
+    const pendingHandle = await this.database.emailVerification.findFirst({
+      where: { handle: profile.handle, email: { not: profile.email }, expiresAt: { gt: now } },
+      select: { email: true },
+    });
+    if (pendingHandle) throw new ConflictException("این نام کاربری در حال ثبت است. نام دیگری انتخاب کنید.");
+
+    const pending = await this.database.emailVerification.findUnique({ where: { email: profile.email } });
+    if (pending && pending.expiresAt > now && now.getTime() - pending.lastSentAt.getTime() < resendDelay) {
+      throw new HttpException("کد تأیید همین حالا فرستاده شده است. کمی بعد دوباره تلاش کنید.", 429);
+    }
+
+    const code = newVerificationCode();
+    const passwordHash = await hashPassword(password);
     try {
-      const user = await this.database.user.create({
-        data: { ...profile, passwordHash: await hashPassword(password) },
-        select: { id: true, ...makerSelect },
+      await this.database.emailVerification.upsert({
+        where: { email: profile.email },
+        create: {
+          ...profile,
+          passwordHash,
+          codeHash: verificationCodeHash(profile.email, code),
+          expiresAt: new Date(now.getTime() + verificationLifetime),
+          lastSentAt: now,
+        },
+        update: {
+          ...profile,
+          passwordHash,
+          codeHash: verificationCodeHash(profile.email, code),
+          expiresAt: new Date(now.getTime() + verificationLifetime),
+          lastSentAt: now,
+          attempts: 0,
+        },
       });
-      const { id, ...maker } = user;
-      await this.auth.signIn(id, request, response);
-      return maker;
+      await sendVerificationEmail(profile.email, code);
+      return { ok: true };
     } catch (error) {
       if (!isConflict(error)) throw error;
       throw new ConflictException("این ایمیل یا نام کاربری قبلاً ثبت شده است.");
     }
+  }
+
+  @Post("register/resend")
+  @HttpCode(202)
+  async resendRegistrationCode(@Body() body: unknown) {
+    const { email } = read(registrationEmail, body);
+    const pending = await this.database.emailVerification.findUnique({ where: { email } });
+    const now = new Date();
+    if (!pending || pending.expiresAt <= now) {
+      if (pending) await this.database.emailVerification.deleteMany({ where: { email, expiresAt: { lte: now } } });
+      return { ok: true };
+    }
+    if (now.getTime() - pending.lastSentAt.getTime() < resendDelay) {
+      throw new HttpException("کمی صبر کنید تا بتوانید کد دیگری بفرستید.", 429);
+    }
+
+    const code = newVerificationCode();
+    await this.database.emailVerification.update({
+      where: { email },
+      data: {
+        codeHash: verificationCodeHash(email, code),
+        expiresAt: new Date(now.getTime() + verificationLifetime),
+        lastSentAt: now,
+        attempts: 0,
+      },
+    });
+    await sendVerificationEmail(email, code);
+    return { ok: true };
+  }
+
+  @Post("register/verify")
+  @HttpCode(200)
+  async verifyRegistration(
+    @Body() body: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { email, code } = read(registrationCode, body);
+    const pending = await this.database.emailVerification.findUnique({ where: { email } });
+    const now = new Date();
+    if (!pending || pending.expiresAt <= now || pending.attempts >= maxVerificationAttempts) {
+      if (pending) await this.database.emailVerification.deleteMany({ where: { email, expiresAt: { lte: now } } });
+      throw new UnauthorizedException("کد تأیید نادرست است یا اعتبارش تمام شده است.");
+    }
+    if (!verifyCodeHash(email, code, pending.codeHash)) {
+      await this.database.emailVerification.updateMany({
+        where: { email, codeHash: pending.codeHash, attempts: { lt: maxVerificationAttempts } },
+        data: { attempts: { increment: 1 } },
+      });
+      throw new UnauthorizedException("کد تأیید نادرست است یا اعتبارش تمام شده است.");
+    }
+
+    let user: { id: string; name: string; handle: string; bio: string; skills: string; lookingFor: string; availability: string; contactUrl: string; aiStack: unknown; avatarMimeType: string | null };
+    try {
+      user = await this.database.$transaction(async (transaction) => {
+        const consumed = await transaction.emailVerification.deleteMany({
+          where: { email, codeHash: pending.codeHash, expiresAt: { gt: new Date() }, attempts: { lt: maxVerificationAttempts } },
+        });
+        if (consumed.count !== 1) throw new UnauthorizedException("کد تأیید نادرست است یا اعتبارش تمام شده است.");
+        return transaction.user.create({
+          data: {
+            email,
+            name: pending.name,
+            handle: pending.handle,
+            passwordHash: pending.passwordHash,
+            emailVerifiedAt: new Date(),
+          },
+          select: { id: true, ...makerSelect },
+        });
+      });
+    } catch (error) {
+      if (!isConflict(error)) throw error;
+      await this.database.emailVerification.deleteMany({ where: { email } });
+      throw new ConflictException("این ایمیل یا نام کاربری قبلاً ثبت شده است.");
+    }
+
+    const { id, ...maker } = user;
+    await this.auth.signIn(id, request, response);
+    return maker;
   }
 
   @Post("login")
