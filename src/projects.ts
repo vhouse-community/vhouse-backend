@@ -20,7 +20,7 @@ export function projectInclude(userId: string | undefined) {
   return {
     maker: { select: makerSelect },
     coOwners: { select: makerSelect, orderBy: { handle: "asc" } },
-    images: { select: { id: true }, orderBy: [{ position: "asc" }, { id: "asc" }] },
+    images: { select: { id: true, kind: true }, orderBy: [{ position: "asc" }, { id: "asc" }] },
     _count: { select: { votes: true } },
     votes: { where: { userId: userId ?? "" }, select: { userId: true } },
   } satisfies Prisma.ProjectInclude;
@@ -34,6 +34,7 @@ export function formatProject(project: Prisma.ProjectGetPayload<{ include: Retur
     businessModel: project.businessModel,
     monthlyRevenue: project.monthlyRevenue,
     revenueCurrency: project.revenueCurrency,
+    monthlyEstimates: project.monthlyEstimates ?? [],
     businessCategory: project.businessCategory,
     updatedAt: project.updatedAt,
     description: project.description,
@@ -45,7 +46,7 @@ export function formatProject(project: Prisma.ProjectGetPayload<{ include: Retur
     githubUrl: projectRepository(project.repositoryUrl, project.website),
     tags: project.tags as string[],
     aiStack: project.aiStack,
-    images: project.images.map(({ id }) => ({ id, url: `/api/projects/${encodeURIComponent(project.slug)}/images/${id}` })),
+    images: project.images.map(({ id, kind }) => ({ id, kind, url: `/api/projects/${encodeURIComponent(project.slug)}/images/${id}` })),
     art: project.art,
     createdAt: project.createdAt,
     maker: project.maker,
@@ -170,7 +171,7 @@ export class ProjectsController {
         coOwners: coOwners && { set: coOwners },
         images: images && {
           deleteMany: { id: { notIn: keep } },
-          update: images.flatMap((image, position) => "id" in image ? [{ where: { id: image.id }, data: { position } }] : []),
+          update: images.flatMap((image, position) => "id" in image ? [{ where: { id: image.id }, data: { position, kind: image.kind } }] : []),
           create: images.flatMap((image, position) => "id" in image ? [] : [{ ...image, position }]),
         },
       },

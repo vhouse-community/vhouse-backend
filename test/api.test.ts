@@ -90,21 +90,34 @@ test("vhouse API stores accounts, projects, votes, posts and browser-day totals"
   assert.equal(invalid.status, 400);
   const badImage = Buffer.from("<svg/>").toString("base64");
   assert.equal((await request("/projects", "POST", { ...project, images: [{ data: badImage }] }, ownerCookie)).status, 400);
-  const repositoryUrl = "https://github.com/example/shipir-test";
-  assert.equal((await request("/projects", "POST", { ...project, repositoryUrl: "https://github.com.evil.test/example/shipir" }, ownerCookie)).status, 400);
-  const published = await request("/projects", "POST", { ...project, repositoryUrl }, ownerCookie);
+  const repositoryUrl = "https://github.com/example/vhouse-test";
+  assert.equal((await request("/projects", "POST", { ...project, repositoryUrl: "https://github.com.evil.test/example/vhouse" }, ownerCookie)).status, 400);
+  const monthlyEstimates = [{ month: "2026-11", users: 450, revenue: 0, currency: "IRR" }];
+  const photo = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+  const published = await request("/projects", "POST", {
+    ...project, repositoryUrl, monthlyRevenue: 150, revenueCurrency: "EUR", monthlyEstimates,
+    images: [{ data: photo, kind: "mobile" }],
+  }, ownerCookie);
   assert.equal(published.status, 201);
   const saved = await published.json();
   assert.equal(saved.stage, "open-source");
   assert.equal(saved.githubUrl, repositoryUrl);
   assert.deepEqual(saved.tags, project.tags);
+  assert.deepEqual(saved.monthlyEstimates, monthlyEstimates);
+  assert.equal(saved.images[0].kind, "mobile");
   const path = `/projects/${saved.slug}`;
 
-  const edited = await request(path, "PATCH", { ...project, stage: "beta" }, ownerCookie);
+  const edited = await request(path, "PATCH", {
+    ...project, stage: "beta", images: [{ id: saved.images[0].id, kind: "mobile" }], monthlyEstimates,
+  }, ownerCookie);
   assert.equal(edited.status, 200);
   const updatedProject = await edited.json();
   assert.equal(updatedProject.stage, "beta");
   assert.equal(updatedProject.githubUrl, repositoryUrl);
+  assert.equal(updatedProject.monthlyRevenue, 150);
+  assert.equal(updatedProject.revenueCurrency, "EUR");
+  assert.deepEqual(updatedProject.monthlyEstimates, monthlyEstimates);
+  assert.equal(updatedProject.images[0].kind, "mobile");
 
   const otherCookie = await registerAccount(mailbox, post, {
     ...owner, email: "other@example.com", name: "سازنده دوم", handle: "other",

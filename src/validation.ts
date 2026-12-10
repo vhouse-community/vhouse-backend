@@ -59,10 +59,8 @@ const maxAvatarBytes = 256 * 1024;
 const imageError = "تصویر باید WebP یا JPEG معتبر و حداکثر ۵۱۲ کیلوبایت باشد.";
 const avatarError = "عکس پروفایل باید WebP یا JPEG معتبر و حداکثر ۲۵۶ کیلوبایت باشد.";
 
-function uploadedImageSchema(maxBytes: number, error: string) {
-  return z.object({
-    data: z.base64({ error }).max(Math.ceil(maxBytes / 3) * 4, error),
-  }).transform(({ data }, context) => {
+function uploadedImageBytes(maxBytes: number, error: string) {
+  return z.base64({ error }).max(Math.ceil(maxBytes / 3) * 4, error).transform((data, context) => {
     const bytes = Buffer.from(data, "base64");
     const webp = bytes.length >= 20 && bytes.toString("latin1", 0, 4) === "RIFF"
       && bytes.toString("latin1", 8, 12) === "WEBP" && bytes.readUInt32LE(4) === bytes.length - 8;
@@ -76,8 +74,25 @@ function uploadedImageSchema(maxBytes: number, error: string) {
   });
 }
 
-const uploadedImage = uploadedImageSchema(maxProjectImageBytes, imageError);
-export const avatarImage = uploadedImageSchema(maxAvatarBytes, avatarError);
+export const avatarImage = z.object({ data: uploadedImageBytes(maxAvatarBytes, avatarError) }).transform(({ data }) => data);
+
+const projectImageKind = z.enum(["mobile", "web", "tablet", "cover"]).nullable().optional();
+const projectImage = z.union([
+  z.strictObject({ id: z.cuid(), kind: projectImageKind }),
+  z.object({ data: uploadedImageBytes(maxProjectImageBytes, imageError), kind: projectImageKind })
+    .transform(({ data, kind }) => ({ ...data, kind })),
+]);
+const estimateValue = z.number().int().min(0).max(2000000000);
+const revenueCurrency = z.enum(["USD", "IRR", "EUR"]);
+const monthlyEstimate = z.object({
+  month: z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/),
+  users: estimateValue.nullable().default(null),
+  revenue: estimateValue.nullable().default(null),
+  currency: revenueCurrency.default("USD"),
+}).refine(({ users, revenue }) => users !== null || revenue !== null, "Enter estimated users or revenue for this month.");
+const monthlyEstimates = z.array(monthlyEstimate).max(24)
+  .refine((estimates) => new Set(estimates.map(({ month }) => month)).size === estimates.length, "Use each month once.")
+  .transform((estimates) => estimates.sort((a, b) => b.month.localeCompare(a.month)));
 
 export const aiToolKind = z.enum(["model", "harness", "other"]);
 export const aiToolInput = z.object({
@@ -94,14 +109,15 @@ export const projectInput = z.object({
   description: text(10, 4000, "توضیحات باید ۱۰ تا ۴۰۰۰ نویسه داشته باشد."),
   category: category.default("other"),
   businessModel: z.enum(["free", "advertising", "affiliate", "transactional", "subscription"]).default("free"),
-  monthlyRevenue: z.number().int().min(0).max(2000000000).nullable().optional(),
-  revenueCurrency: z.enum(["USD", "IRR", "EUR"]).default("USD"),
+  monthlyRevenue: estimateValue.nullable().optional(),
+  revenueCurrency: revenueCurrency.optional(),
+  monthlyEstimates: monthlyEstimates.optional(),
   businessCategory: z.enum(["software", "marketing", "education", "finance", "health", "ecommerce", "media", "community", "games", "design", "productivity", "developer-tools", "other"]).default("software"),
   kind: z.enum(["web", "mobile", "game"]).nullish(),
   stage,
   website: z.union([website, z.literal("")]).optional().default(""),
   repositoryUrl: z.string().trim().max(2048).refine(isGitHubRepository, { error: "لینک کامل مخزن GitHub رو وارد کن." }).nullish(),
-  images: z.array(z.union([z.object({ id: z.cuid() }).strict(), uploadedImage])).max(5, "حداکثر ۵ تصویر اضافه کن.").optional(),
+  images: z.array(projectImage).max(5, "حداکثر ۵ تصویر اضافه کن.").optional(),
   coOwnerHandles: z.array(handle).transform((items) => [...new Set(items)]).optional(),
   aiStack: aiStack.optional(),
   tags: z.array(text(1, 32, "طول هر برچسب باید ۱ تا ۳۲ نویسه باشد.")).max(8)

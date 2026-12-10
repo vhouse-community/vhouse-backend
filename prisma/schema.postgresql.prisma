@@ -131,6 +131,7 @@ model Project {
   businessModel String @default("free")
   monthlyRevenue Int?
   revenueCurrency String @default("USD")
+  monthlyEstimates Json?
   businessCategory String @default("software")
   demoVotes   Int       @default(0)
   createdAt   DateTime  @default(now())
@@ -152,6 +153,7 @@ model ProjectImage {
   projectId String
   position  Int
   mimeType  String
+  kind      String?
   data      Bytes
   project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
