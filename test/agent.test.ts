@@ -44,7 +44,8 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
  const registration=await request('/oauth/reg','POST',{client_name:'Codex',redirect_uris:['http://localhost:9876/callback'],response_types:['code'],grant_types:['authorization_code','refresh_token'],token_endpoint_auth_method:'none'});
  assert.equal(registration.status,201);const client=await registration.json();
  const verifier=randomBytes(48).toString('base64url'),challenge=createHash('sha256').update(verifier).digest('base64url');
- const params=new URLSearchParams({client_id:client.client_id,redirect_uri:'http://localhost:9876/callback',response_type:'code',scope:'openid offline_access vhouse:manage',state:'test-state',code_challenge:challenge,code_challenge_method:'S256',resource:'http://localhost:3000/api/mcp',prompt:'consent'});
+ // Match Codex's public PKCE request, which asks for offline access without a prompt or OpenID scope.
+ const params=new URLSearchParams({client_id:client.client_id,redirect_uri:'http://localhost:9876/callback',response_type:'code',scope:'vhouse:manage offline_access',state:'test-state',code_challenge:challenge,code_challenge_method:'S256',resource:'http://localhost:3000/api/mcp'});
  const noPkce=new URLSearchParams(params);noPkce.delete('code_challenge');noPkce.delete('code_challenge_method');const pkceRejected=await request('/oauth/auth?'+noPkce);assert.ok(pkceRejected.status===400 || pkceRejected.headers.get('location')?.includes('error='));
  // An old or copied browser URL prompts the user to restart without reviving authorization.
  const missingInteraction = await request('/oauth/interaction/missing', 'GET', undefined, { Cookie:'vhouse-locale=en' });
@@ -64,6 +65,7 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
  const nextAuthorization = new URL(await browserContinuation(restarted));
  assert.equal(nextAuthorization.origin, 'http://localhost:3000');
  assert.equal(nextAuthorization.pathname, '/api/oauth/auth');
+ assert.equal(nextAuthorization.searchParams.get('prompt'), 'consent');
  for (const key of ['client_id', 'redirect_uri', 'response_type', 'scope', 'state', 'resource', 'code_challenge', 'code_challenge_method']) {
   assert.equal(nextAuthorization.searchParams.get(key), params.get(key));
  }
@@ -87,6 +89,7 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
  assert.match(await spentInteraction.text(), /این درخواست اتصال دیگر فعال نیست/);
  const exchange=new URLSearchParams({client_id:client.client_id,grant_type:'authorization_code',code,redirect_uri:'http://localhost:9876/callback',code_verifier:verifier,resource:'http://localhost:3000/api/mcp'});
  const tokensResponse=await request('/oauth/token','POST',exchange);assert.equal(tokensResponse.status,200);const tokens=await tokensResponse.json();assert.ok(tokens.access_token);assert.ok(tokens.refresh_token);
+ assert.equal(tokens.expires_in, 3600);
 
  async function rpc(method:string,params:unknown={}){return request('/mcp','POST',{jsonrpc:'2.0',id:1,method,params},{Authorization:`Bearer ${tokens.access_token}`,Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'});}
  async function decode(response:Response){const text=await response.text();return JSON.parse(response.headers.get('content-type')?.includes('text/event-stream')?text.split('\n').find(l=>l.startsWith('data:'))!.slice(5).trim():text);}
@@ -157,6 +160,10 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
  await apply('project_delete',{slug:(await db.project.findFirstOrThrow()).slug},'integration-delete-1');
  assert.equal(await db.project.count(),0);
  const refresh=await request('/oauth/token','POST',new URLSearchParams({grant_type:'refresh_token',client_id:client.client_id,refresh_token:tokens.refresh_token,resource:'http://localhost:3000/api/mcp'}));assert.equal(refresh.status,200);const renewed=await refresh.json();assert.ok(renewed.refresh_token);assert.notEqual(renewed.refresh_token,tokens.refresh_token);
+ const renewedClient = new Client({name:'refreshed-token-integration',version:'1'});
+ await renewedClient.connect(new StreamableHTTPClientTransport(new URL(base+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${renewed.access_token}`}}}));
+ assert.ok((await renewedClient.listTools()).tools.some(tool=>tool.name==='prepare_project'));
+ await renewedClient.close();
  const connections=await (await request('/agent/connections')).json();assert.equal(connections.length,1);
  assert.equal((await request(`/agent/connections/${connections[0].id}`,'DELETE',undefined,{Cookie:outsiderCookie})).status,404);
  assert.equal((await request(`/agent/connections/${connections[0].id}`,'DELETE',undefined,{Cookie:ownerCookie})).status,200);

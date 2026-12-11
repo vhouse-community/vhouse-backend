@@ -104,6 +104,19 @@ export class AgentOAuth {
     // RFC 8414 inserts the issuer path after the well-known name.
     app.get('/.well-known/oauth-authorization-server/api/oauth', (_req, res) => res.redirect(302, `${oauthIssuer()}/.well-known/openid-configuration`));
     const router = Router();
+    router.get('/auth', (req, _res, next) => {
+      const { searchParams } = new URL(req.url, publicOrigin());
+      const scopes = searchParams.get('scope')?.split(' ') ?? [];
+      if (searchParams.get('response_type') === 'code' &&
+          searchParams.get('resource') === mcpResource() &&
+          scopes.includes('offline_access') &&
+          !searchParams.has('prompt') && !searchParams.has('request') && !searchParams.has('request_uri')) {
+        // Public MCP clients can request offline access without sending a prompt.
+        // oidc-provider requires consent before granting that scope.
+        req.url += '&prompt=consent';
+      }
+      next();
+    });
     router.get('/interaction/:uid', (req, res, next) => void this.interaction(req, res).catch(next));
     router.post('/interaction/:uid', urlencoded({ extended: false, limit: '8kb' }), (req, res, next) => void this.interaction(req, res, true).catch(next));
     router.post('/interaction/:uid/restart', (req, res, next) => {
