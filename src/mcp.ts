@@ -7,17 +7,33 @@ import { z } from 'zod';
 import { Auth } from './auth';
 import { Database, makerSelect } from './database';
 import { AgentOAuth, mcpResource, publicOrigin } from './agent-oauth';
-import { AgentActions, actionKind, actionSchemas } from './agent-actions';
+import { AgentActions, actionKind, actionSchemas, draftImageInput } from './agent-actions';
 import { AgentApiKeys } from './agent-api-keys';
 import { formatProject, projectInclude, projectOwnedBy } from './projects';
 import { read } from './validation';
 
+const preparationArgs = z.object({ requestKey: z.string().min(8).max(100), data: z.unknown() });
+const projectPreparationArgs = preparationArgs.extend({
+  model: z.string().trim().min(1).max(80).optional().describe(
+    "Exact model name or catalog ID of the model preparing this new project, only if known. Omit it when the client does not expose the model. Do not guess from the client name.",
+  ),
+});
+const projectMediaInstructions = "If the user provided screenshots or a cover, include the file bytes in images and put the cover first. Check imageCount on a new project draft before telling the user images were attached. Use attach_project_draft_images to add files after preparing the draft. If an image could not be attached, tell the user they can add it from the review link. Include verified AI tools in aiStack.";
+
 export function mountMcp(app: Application, oauth: AgentOAuth, actions: AgentActions, db: Database, apiKeys: AgentApiKeys) {
+  // The domain schemas validate Zod-specific formats again before storing input.
+  const inputJsonSchema = (schema: z.ZodType) => JSON.parse(JSON.stringify(z.toJSONSchema(schema, { io: 'input' }),
+    (key, value) => key === 'format' && ['cuid', 'base64'].includes(value) ? undefined : value));
   const preparedTools = Object.entries(actionSchemas).map(([kind, schema]) => {
-    // These Zod-specific formats are revalidated by the domain schema before staging.
-    const data = JSON.parse(JSON.stringify(z.toJSONSchema(schema,{io:'input'}), (key,value) => key==='format' && ['cuid','base64'].includes(value) ? undefined : value));
-    return { kind, inputSchema:fromJsonSchema({type:'object',properties:{requestKey:{type:'string',minLength:8,maxLength:100},data},required:['requestKey','data'],additionalProperties:false}) };
+    const data = inputJsonSchema(schema);
+    const args = kind === 'project' ? projectPreparationArgs : preparationArgs;
+    const { properties } = z.toJSONSchema(args, { io: 'input' });
+    return {
+      kind,
+      inputSchema: fromJsonSchema({ type: 'object', properties: { ...properties, data }, required: ['requestKey', 'data'], additionalProperties: false }),
+    };
   });
+  const imageUploadSchema = fromJsonSchema(inputJsonSchema(draftImageInput));
   const verifier = { async verifyAccessToken(token: string) {
     try {
       if (token.startsWith('vhak_')) {
@@ -50,16 +66,33 @@ export function mountMcp(app: Application, oauth: AgentOAuth, actions: AgentActi
     {
       for(const {kind,inputSchema} of preparedTools) {
         server.registerTool(`prepare_${kind}`,{
-          description:`Prepare a ${kind} change to the authenticated user's own project or profile. It does not apply until the user reviews and confirms it on vhouse. Return the reviewUrl. Use a unique requestKey; retries with the same key and payload return the same draft. Preserve the user's language.`,
+          description:`Prepare a ${kind} change to the authenticated user's own project or profile. It does not apply until the user reviews and confirms it on vhouse. Return the reviewUrl. Use a unique requestKey; retries with the same key and payload return the same draft. Preserve the user's language.${kind === 'project' || kind === 'project_update' ? ` ${projectMediaInstructions}` : ''}`,
           inputSchema,
           scopeChallenge:requireScopes('vhouse:manage'),
           annotations:{readOnlyHint:false,destructiveHint:kind==='project_delete',idempotentHint:true,openWorldHint:false}
         },async args=>safe(async()=>{
-          const parsed=read(z.object({requestKey:z.string().min(8).max(100),data:z.unknown()}),args);
-          return actions.prepare(user.id,authInfo!.clientId,read(actionKind,kind),parsed.data,parsed.requestKey);
+          const clientId = authInfo!.clientId;
+          if (kind === 'project') {
+            const { data, requestKey, model } = read(projectPreparationArgs, args);
+            const clientName = clientId.startsWith('api-key:')
+              ? authInfo!.extra?.agentName
+              : (await oauth.provider.Client.find(clientId))?.clientName;
+            return actions.prepare(user.id, clientId, kind, data, requestKey, {
+              model,
+              clientName: typeof clientName === 'string' ? clientName : undefined,
+            });
+          }
+          const { data, requestKey } = read(preparationArgs, args);
+          return actions.prepare(user.id, clientId, read(actionKind, kind), data, requestKey);
         }));
       }
     }
+    server.registerTool('attach_project_draft_images', {
+      description: 'Attach actual JPEG or WebP file bytes to an existing pending project draft. Send each image as raw base64, up to 512 KiB before encoding. Set kind to cover to put the image first. Pass file bytes programmatically through a local MCP client when available. Do not copy base64 into chat. Returns the new image count and the review link. Does not publish the project.',
+      inputSchema: imageUploadSchema,
+      scopeChallenge: requireScopes('vhouse:manage'),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }, async args => safe(() => actions.attachProjectImages(user.id, read(draftImageInput, args))));
     return server;
   },{responseMode:'json'}));
   app.all('/mcp',gate,(req,res,next)=>void handler(req,res,req.body).catch(next));

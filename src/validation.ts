@@ -77,10 +77,13 @@ function uploadedImageBytes(maxBytes: number, error: string) {
 export const avatarImage = z.object({ data: uploadedImageBytes(maxAvatarBytes, avatarError) }).transform(({ data }) => data);
 
 const projectImageKind = z.enum(["mobile", "web", "tablet", "cover"]).nullable().optional();
+export const newProjectImage = z.object({
+  data: uploadedImageBytes(maxProjectImageBytes, imageError).describe("Raw base64 of a JPEG or WebP file, up to 512 KiB before encoding."),
+  kind: projectImageKind,
+});
 const projectImage = z.union([
   z.strictObject({ id: z.cuid(), kind: projectImageKind }),
-  z.object({ data: uploadedImageBytes(maxProjectImageBytes, imageError), kind: projectImageKind })
-    .transform(({ data, kind }) => ({ ...data, kind })),
+  newProjectImage.transform(({ data, kind }) => ({ ...data, kind })),
 ]);
 const estimateValue = z.number().int().min(0).max(2000000000);
 const revenueCurrency = z.enum(["USD", "IRR", "EUR"]);
@@ -117,9 +120,13 @@ export const projectInput = z.object({
   stage,
   website: z.union([website, z.literal("")]).optional().default(""),
   repositoryUrl: z.string().trim().max(2048).refine(isGitHubRepository, { error: "لینک کامل مخزن GitHub رو وارد کن." }).nullish(),
-  images: z.array(projectImage).max(5, "حداکثر ۵ تصویر اضافه کن.").optional(),
+  images: z.array(projectImage).max(5, "حداکثر ۵ تصویر اضافه کن.").optional().describe(
+    "Ordered project screenshots and cover (first image). For a new image send {data, kind}: raw base64 of a JPEG or WebP file, at most 512 KiB before encoding, with kind cover, web, mobile, or tablet. When editing images, include {id, kind} entries for existing project images you want to keep. Omit images to keep the gallery unchanged.",
+  ),
   coOwnerHandles: z.array(handle).transform((items) => [...new Set(items)]).optional(),
-  aiStack: aiStack.optional(),
+  aiStack: aiStack.optional().describe(
+    "Models and agent harnesses used for this project. Provide entries with id, name, and kind (model, harness, or other). Omit this field to let vhouse suggest the connected harness and any reported model on a new draft. An explicit list, including an empty list, overrides the suggestion.",
+  ),
   tags: z.array(text(1, 32, "طول هر برچسب باید ۱ تا ۳۲ نویسه باشد.")).max(8)
     .transform((items) => [...new Set(items)]),
 }).refine((value) => ["idea", "building"].includes(value.stage) || Boolean(value.website), {

@@ -5,8 +5,9 @@ import { createHash } from 'node:crypto';
 import { Auth, AuthController, profileUpdate } from './auth';
 import { Database, makerSelect } from './database';
 import { ProjectsController, projectOwnedBy } from './projects';
-import { projectInput, read } from './validation';
+import { newProjectImage, projectInput, read } from './validation';
 import { publicOrigin } from './agent-oauth';
+import { fallbackHarnesses, fallbackModels } from './catalog';
 import type { Prisma } from './generated/prisma/client';
 
 const id = z.string().min(1).max(120);
@@ -22,15 +23,45 @@ const canonical = (v: unknown): string => v && typeof v === 'object' ? Array.isA
 const fingerprint = (kind: string, value: unknown) => createHash('sha256').update(kind+':'+canonical(value)).digest('hex');
 const inputJson = (data: unknown) => JSON.parse(JSON.stringify(data)) as Prisma.InputJsonValue;
 
+export const draftImageInput = z.object({
+  draftId: id.describe('The draft ID from the vhouse review link or prepare_project result.'),
+  images: z.array(newProjectImage).min(1).max(5),
+});
+type DraftImageUpload = z.infer<typeof draftImageInput>;
+type StoredDraftImage = { id: string; kind?: string | null } | { data: string; kind?: string | null };
+
+type ProjectPreparation = { clientName?: string; model?: string };
+
+function suggestedAiStack({ clientName, model }: ProjectPreparation) {
+  const name = clientName?.trim().toLowerCase();
+  const harness = name && fallbackHarnesses.find(tool => tool.name.toLowerCase() === name || tool.id === name);
+  const stack = harness ? [{ id: harness.id, name: harness.name, kind: 'harness' as const }] : [];
+  if (!model) return stack;
+  const search = model.toLowerCase();
+  const known = fallbackModels.find(tool => tool.id.toLowerCase() === search || tool.name.toLowerCase() === search);
+  return [...stack, {
+    id: known?.id ?? `custom/model/${search.replace(/\s+/g, '-')}`,
+    name: known?.name ?? model,
+    kind: 'model' as const,
+  }];
+}
+
 @Injectable()
 export class AgentActions {
   constructor(@Inject(Database) private readonly db: Database) {}
 
   validate(kind: ActionKind, payload: unknown) { read(actionSchemas[kind] as z.ZodType, payload); }
 
-  async prepare(userId: string, clientId: string, kind: ActionKind, payload: unknown, key: string) {
+  async prepare(userId: string, clientId: string, kind: ActionKind, payload: unknown, key: string, preparation?: ProjectPreparation) {
     this.validate(kind, payload);
     let storedPayload = payload;
+    if (kind === 'project' && preparation) {
+      const project = payload as Record<string, unknown>;
+      if (project.aiStack === undefined) {
+        const aiStack = suggestedAiStack(preparation);
+        if (aiStack.length) storedPayload = { ...project, aiStack };
+      }
+    }
     if (kind === 'project_update' || kind === 'project_delete') {
       const slug = (payload as {slug:string}).slug;
       const project = await this.db.project.findFirst({
@@ -44,10 +75,64 @@ export class AgentActions {
       }
     }
     const where = { userId_clientId_idempotencyKey: { userId, clientId, idempotencyKey: key } };
-    const requestHash = fingerprint(kind,payload);
+    const requestHash = fingerprint(kind, preparation?.model ? { payload, model: preparation.model } : payload);
     const draft = await this.db.agentDraft.upsert({ where, update: {}, create: { userId, clientId, kind, payload: inputJson(storedPayload), requestHash, idempotencyKey: key, expiresAt: new Date(Date.now()+7*86400000) } });
     if (draft.kind !== kind || (draft.requestHash || fingerprint(draft.kind,draft.payload)) !== requestHash) throw new ConflictException('This request key belongs to a different draft.');
-    return { id: draft.id, status: draft.status, revision: draft.revision, reviewUrl: `${publicOrigin()}/mcp/drafts/${draft.id}`, expiresAt: draft.expiresAt, result: draft.result };
+    const result = {
+      id: draft.id,
+      status: draft.status,
+      revision: draft.revision,
+      reviewUrl: `${publicOrigin()}/mcp/drafts/${draft.id}`,
+      expiresAt: draft.expiresAt,
+      result: draft.result,
+    };
+    if (kind !== 'project') return result;
+    const { images } = draft.payload as { images?: unknown[] };
+    return { ...result, imageCount: images?.length ?? 0 };
+  }
+
+  async attachProjectImages(userId: string, { draftId, images }: DraftImageUpload) {
+    const draft = await this.db.agentDraft.findFirst({
+      where: { id: draftId, userId, kind: { in: ['project', 'project_update'] } },
+    });
+    if (!draft) throw new NotFoundException('Project draft not found.');
+    if (draft.status !== 'pending' || draft.expiresAt <= new Date()) {
+      throw new ConflictException('Only a pending project draft can receive images.');
+    }
+
+    const payload = draft.payload as Record<string, unknown>;
+    const isUpdate = draft.kind === 'project_update';
+    const project = isUpdate ? payload.project as Record<string, unknown> : payload;
+    let currentImages = project.images as StoredDraftImage[] | undefined;
+    if (isUpdate && currentImages === undefined) {
+      const currentProject = await this.db.project.findFirst({
+        where: { slug: read(id, payload.slug), ...projectOwnedBy(userId) },
+        select: { images: { select: { id: true, kind: true }, orderBy: [{ position: 'asc' }, { id: 'asc' }] } },
+      });
+      if (!currentProject) throw new NotFoundException('Project not found.');
+      currentImages = currentProject.images;
+    }
+    const updatedImages = [...(currentImages ?? [])];
+    for (const { data, kind } of images) {
+      const encoded = data.data.toString('base64');
+      if (updatedImages.some(image => 'data' in image && image.data === encoded && (image.kind ?? null) === (kind ?? null))) continue;
+      const image = { data: encoded, kind };
+      if (kind === 'cover') updatedImages.unshift(image);
+      else updatedImages.push(image);
+    }
+    const reviewUrl = `${publicOrigin()}/mcp/drafts/${draft.id}`;
+    const imageCount = updatedImages.length;
+    if (imageCount === (currentImages?.length ?? 0)) return { id: draft.id, revision: draft.revision, imageCount, reviewUrl };
+
+    const updatedProject = { ...project, images: updatedImages };
+    const updatedPayload = isUpdate ? { ...payload, project: updatedProject } : updatedProject;
+    this.validate(read(actionKind, draft.kind), updatedPayload);
+    const changed = await this.db.agentDraft.updateMany({
+      where: { id: draft.id, userId, status: 'pending', revision: draft.revision, expiresAt: { gt: new Date() } },
+      data: { payload: inputJson(updatedPayload), revision: { increment: 1 } },
+    });
+    if (!changed.count) throw new ConflictException('The draft changed. Retry with the latest draft.');
+    return { id: draft.id, revision: draft.revision + 1, imageCount, reviewUrl };
   }
 
   async confirm(userId: string, draftId: string, revision: number) {
