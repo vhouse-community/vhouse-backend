@@ -11,8 +11,26 @@ export const agentScopes = ['vhouse:manage'];
 export const publicOrigin = () => new URL(process.env.APP_ORIGIN ?? 'http://localhost:3000').origin;
 export const mcpResource = () => `${publicOrigin()}/api/mcp`;
 export const oauthIssuer = () => `${publicOrigin()}/api/oauth`;
+const restartParameters = new Set([
+  'client_id', 'redirect_uri', 'response_type', 'response_mode', 'scope', 'state',
+  'code_challenge', 'code_challenge_method', 'resource', 'nonce', 'prompt', 'max_age',
+]);
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+
+function continueInBrowser(req: Request, res: Response, destination: string) {
+  const fa = req.cookies?.['vhouse-locale'] !== 'en';
+  const title = fa ? 'ادامهٔ اتصال در مرورگر' : 'Continue the connection in your browser';
+  const label = fa ? 'ادامه' : 'Continue';
+  // A 303 from the POST keeps form-action in force over the redirect chain.
+  // A new document starts a top-level navigation before OAuth redirects to the client.
+  const url = escape(destination);
+  return res.type('html').send(`<!doctype html>
+<html lang="${fa ? 'fa' : 'en'}" dir="${fa ? 'rtl' : 'ltr'}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="0; url=${url}"><title>${title} · vhouse</title><link rel="stylesheet" href="/mcp-consent.css"></head>
+<body><main><h1>${title}</h1><p><a href="${url}">${label}</a></p></main></body>
+</html>`);
+}
 
 export function oauthAdapter(db: Database, kind: string): Adapter {
   const key = (id: string) => `${kind}:${id}`;
@@ -88,22 +106,86 @@ export class AgentOAuth {
     const router = Router();
     router.get('/interaction/:uid', (req, res, next) => void this.interaction(req, res).catch(next));
     router.post('/interaction/:uid', urlencoded({ extended: false, limit: '8kb' }), (req, res, next) => void this.interaction(req, res, true).catch(next));
+    router.post('/interaction/:uid/restart', (req, res, next) => {
+      void this.authorizationRestartUrl(req.params.uid).then(url => {
+        continueInBrowser(req, res, url ?? '/mcp');
+      }).catch(next);
+    });
     router.use(this.provider.callback());
     // The public Next/Caddy gateway removes /api before forwarding to Nest.
     app.use('/oauth', (req, _res, next) => { req.originalUrl = `/api${req.originalUrl}`; next(); }, router);
   }
 
+  private async authorizationRestartUrl(uid: string) {
+    const interaction = await this.provider.Interaction.find(uid);
+    const params = interaction?.params;
+    if (
+      interaction?.prompt.name !== 'login' ||
+      !params ||
+      Object.keys(params).some(key => !restartParameters.has(key)) ||
+      params.response_type !== 'code' ||
+      params.code_challenge_method !== 'S256' ||
+      typeof params.code_challenge !== 'string' ||
+      typeof params.client_id !== 'string' ||
+      typeof params.redirect_uri !== 'string'
+    ) return undefined;
+
+    // Re-enter the authorization endpoint to mint new browser cookies and run
+    // the provider's client, redirect, PKCE and consent checks again.
+    const url = new URL(`${oauthIssuer()}/auth`);
+    for (const key of restartParameters) {
+      const value = params[key];
+      if (key === 'resource' && Array.isArray(value)) {
+        for (const resource of value) {
+          if (typeof resource === 'string') url.searchParams.append(key, resource);
+        }
+      } else if (typeof value === 'string' || typeof value === 'number') {
+        url.searchParams.set(key, String(value));
+      }
+    }
+    return url.href;
+  }
+
   private async interaction(req: Request, res: Response, submit = false) {
-    const details = await this.provider.interactionDetails(req, res);
+    const fa = req.cookies?.['vhouse-locale'] !== 'en';
+    const t = (en: string, faText: string) => fa ? faText : en;
+    let details: Awaited<ReturnType<Provider['interactionDetails']>>;
+    try {
+      details = await this.provider.interactionDetails(req, res);
+    } catch (error) {
+      if (!(error instanceof errors.SessionNotFound)) throw error;
+      const uid = typeof req.params.uid === 'string' ? req.params.uid : '';
+      const canRestart = Boolean(uid && await this.authorizationRestartUrl(uid));
+      const title = canRestart
+        ? t('Continue the connection in this browser', 'اتصال را در همین مرورگر ادامه دهید')
+        : t('This connection request is no longer active', 'این درخواست اتصال دیگر فعال نیست');
+      const instruction = canRestart
+        ? t(
+          'The request started in another browser session. Continue here to sign in and review the permissions.',
+          'درخواست در نشست دیگری از مرورگر شروع شده است. برای ورود و بررسی دسترسی‌ها از همین‌جا ادامه دهید.',
+        )
+        : t(
+          'Return to your MCP client and start the vhouse connection again. Use the first link it gives you to sign in and confirm in the same browser.',
+          'به کلاینت MCP برگردید و اتصال وی‌هاوس را دوباره شروع کنید. لینک اول را باز کنید و ورود و تأیید را در همان مرورگر انجام دهید.',
+        );
+      const restart = canRestart ? `<form method="post" action="/api/oauth/interaction/${encodeURIComponent(uid)}/restart"><button name="decision" value="allow">${t('Continue', 'ادامه')}</button></form>` : '';
+      return res.status(canRestart ? 409 : 410).type('html').send(`<!doctype html>
+<html lang="${fa ? 'fa' : 'en'}" dir="${fa ? 'rtl' : 'ltr'}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · vhouse</title><link rel="stylesheet" href="/mcp-consent.css"></head>
+<body><main><h1>${title}</h1><p>${instruction}</p>${restart}<p><a href="/mcp">${t('Open MCP setup', 'باز کردن راهنمای اتصال MCP')}</a></p></main></body>
+</html>`);
+    }
     if (details.uid !== req.params.uid) throw new UnauthorizedException();
     const user = await this.auth.current(req);
     const path = `/api/oauth/interaction/${encodeURIComponent(details.uid)}`;
-    const fa = req.cookies?.['vhouse-locale'] !== 'en';
-    const t = (en: string, faText: string) => fa ? faText : en;
     if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(path)}`);
     if (submit) {
-      if (req.body.decision !== 'allow') return this.provider.interactionFinished(req, res, { error: 'access_denied', error_description: 'User denied access' }, { mergeWithLastSubmission: false });
-      if (details.prompt.name === 'login') return this.provider.interactionFinished(req, res, { login: { accountId: user.id } }, { mergeWithLastSubmission: false });
+      async function complete(provider: Provider, result: Parameters<Provider['interactionResult']>[2], mergeWithLastSubmission: boolean) {
+        const destination = await provider.interactionResult(req, res, result, { mergeWithLastSubmission });
+        return continueInBrowser(req, res, destination);
+      }
+      if (req.body.decision !== 'allow') return complete(this.provider, { error: 'access_denied', error_description: 'User denied access' }, false);
+      if (details.prompt.name === 'login') return complete(this.provider, { login: { accountId: user.id } }, false);
       if (details.session?.accountId !== user.id) throw new UnauthorizedException('Sign in with the account that started this connection.');
       const grant = details.grantId ? await this.provider.Grant.find(details.grantId) : new this.provider.Grant({ accountId: user.id, clientId: String(details.params.client_id) });
       if (!grant) throw new UnauthorizedException();
@@ -118,7 +200,7 @@ export class AgentOAuth {
       grant.addResourceScope(mcpResource(), approved.filter(s => agentScopes.includes(s)).join(' '));
       grant.rejectResourceScope(mcpResource(), denied.filter(s => agentScopes.includes(s)).join(' '));
       const grantId = await grant.save();
-      return this.provider.interactionFinished(req, res, { consent: { grantId } }, { mergeWithLastSubmission: true });
+      return complete(this.provider, { consent: { grantId } }, true);
     }
     const client = await this.provider.Client.find(String(details.params.client_id));
     const requested = new Set(String(details.params.scope ?? '').split(' '));
