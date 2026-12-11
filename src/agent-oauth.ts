@@ -113,7 +113,10 @@ export class AgentOAuth {
           !searchParams.has('prompt') && !searchParams.has('request') && !searchParams.has('request_uri')) {
         // Public MCP clients can request offline access without sending a prompt.
         // oidc-provider requires consent before granting that scope.
-        req.url += '&prompt=consent';
+        const prompt = '&prompt=consent';
+        req.url += prompt;
+        // The provider derives its public mount path from these two URLs.
+        req.originalUrl += prompt;
       }
       next();
     });

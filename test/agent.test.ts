@@ -34,7 +34,9 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
   const target = html.match(/http-equiv="refresh" content="0; url=([^"]+)"/)?.[1];
   assert.ok(target, 'form POST returns a new document with a browser navigation');
   assert.ok(html.includes(`href="${target}"`), 'a Continue link has the same destination');
-  return target.replaceAll('&amp;', '&');
+  const destination = target.replaceAll('&amp;', '&');
+  assert.match(new URL(destination, 'http://localhost:3000').pathname, /^\/api\/oauth\/auth(?:\/|$)/);
+  return destination;
  }
 
  const mailbox=verificationMailbox(t);
@@ -71,6 +73,7 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
  }
  const restartedInteraction = await request(nextAuthorization.href);
  assert.equal(restartedInteraction.status, 303);
+ assert.ok(restartedInteraction.headers.getSetCookie().some(cookie => /; path=\/api\/oauth\/auth\//i.test(cookie)));
  let url=restartedInteraction.headers.get('location')!,code='',lastInteraction='';
  assert.notEqual(url, originalInteraction);
  for(let i=0;i<12;i++){
