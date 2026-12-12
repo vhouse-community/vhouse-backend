@@ -127,6 +127,16 @@ test("maker collaboration profiles and ideas without product links", async (t) =
     { id: "openai/gpt-5", name: "GPT-5", kind: "model" },
     { id: "harness/claude-code", name: "Claude Code", kind: "harness" },
   ]);
+  const path = `/projects/${built.slug}`;
+  const setup = [
+    { ...built.aiStack[0], primary: true }, built.aiStack[1],
+    { id: "skill/review", name: "Review", kind: "skill", notes: "بررسی دسترس‌پذیری" },
+  ];
+  assert.equal((await request(path, "PATCH", { ...project, aiStack: setup }, ownerCookie)).status, 200);
+  assert.equal((await request(path, "PATCH", project, ownerCookie)).status, 200);
+  assert.deepEqual((await (await request(path)).json()).aiStack, setup);
+  assert.equal((await request(path, "PATCH", { ...project, aiStack: [] }, ownerCookie)).status, 200);
+  assert.deepEqual((await (await request(path)).json()).aiStack, []);
   await app.get(Database).project.delete({ where: { slug: built.slug } });
   for (const stage of ["beta", "live", "growing", "open-source"]) {
     assert.equal((await request("/projects", "POST", { ...project, stage, website: "" }, ownerCookie)).status, 400);
