@@ -106,18 +106,21 @@ test("maker collaboration profiles and ideas without product links", async (t) =
   assert.equal(cleared.status, 200);
   assert.equal((await cleared.json()).avatarMimeType, null);
   assert.equal((await request(`/makers/${owner.handle}/avatar`)).status, 404);
+  assert.equal((await request("/projects", "POST", project, ownerCookie)).status, 400);
+  assert.equal((await request("/projects", "POST", { ...project, images: [] }, ownerCookie)).status, 400);
+  const images = [{ data: photo }];
   for (const stage of ["idea", "building"]) {
-    const idea = await request("/projects", "POST", { ...project, stage, website: "" }, ownerCookie);
+    const idea = await request("/projects", "POST", { ...project, images, stage, website: "" }, ownerCookie);
     assert.equal(idea.status, 201);
     const draft = await idea.json();
     assert.equal(draft.website, "");
     await app.get(Database).project.delete({ where: { slug: draft.slug } });
   }
-  const noLink = await request("/projects", "POST", { ...project, stage: "idea", website: undefined }, ownerCookie);
+  const noLink = await request("/projects", "POST", { ...project, images, stage: "idea", website: undefined }, ownerCookie);
   assert.equal(noLink.status, 201);
   await app.get(Database).project.delete({ where: { slug: (await noLink.json()).slug } });
   const builtProject = await request("/projects", "POST", {
-    ...project,
+    ...project, images,
     stage: "idea",
     aiStack: [{ id: "openai/gpt-5", name: "GPT-5", kind: "model" }, { id: "harness/claude-code", name: "Claude Code", kind: "harness" }],
   }, ownerCookie);
@@ -128,6 +131,11 @@ test("maker collaboration profiles and ideas without product links", async (t) =
     { id: "harness/claude-code", name: "Claude Code", kind: "harness" },
   ]);
   const path = `/projects/${built.slug}`;
+  assert.equal((await request(path, "PATCH", { ...project, images: [] }, ownerCookie)).status, 400);
+  const preserved = await request(path, "PATCH", project, ownerCookie);
+  assert.equal(preserved.status, 200);
+  assert.deepEqual((await preserved.json()).images, built.images);
+
   const setup = [
     { ...built.aiStack[0], primary: true }, built.aiStack[1],
     { id: "skill/review", name: "Review", kind: "skill", notes: "بررسی دسترس‌پذیری" },
@@ -137,12 +145,17 @@ test("maker collaboration profiles and ideas without product links", async (t) =
   assert.deepEqual((await (await request(path)).json()).aiStack, setup);
   assert.equal((await request(path, "PATCH", { ...project, aiStack: [] }, ownerCookie)).status, 200);
   assert.deepEqual((await (await request(path)).json()).aiStack, []);
+  // Legacy projects remain readable until their owner adds an image on edit.
+  await app.get(Database).projectImage.deleteMany({ where: { project: { slug: built.slug } } });
+  assert.deepEqual((await (await request(path)).json()).images, []);
+  assert.equal((await request(path, "PATCH", project, ownerCookie)).status, 400);
+  assert.equal((await request(path, "PATCH", { ...project, images }, ownerCookie)).status, 200);
   await app.get(Database).project.delete({ where: { slug: built.slug } });
   for (const stage of ["beta", "live", "growing", "open-source"]) {
-    assert.equal((await request("/projects", "POST", { ...project, stage, website: "" }, ownerCookie)).status, 400);
+    assert.equal((await request("/projects", "POST", { ...project, images, stage, website: "" }, ownerCookie)).status, 400);
   }
 
   const list = await (await request("/makers")).json();
   assert.equal(list.find((maker: { handle: string }) => maker.handle === owner.handle).skills, collaboration.skills);
-  assert.equal((await request("/projects", "POST", { ...project, stage: "idea", website: "javascript:alert(1)" }, ownerCookie)).status, 400);
+  assert.equal((await request("/projects", "POST", { ...project, images, stage: "idea", website: "javascript:alert(1)" }, ownerCookie)).status, 400);
 });

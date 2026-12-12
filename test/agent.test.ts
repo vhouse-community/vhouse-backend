@@ -117,6 +117,8 @@ test('OAuth PKCE, scoped MCP tools, private ownership and atomic reviewed change
  }));
  const emptyDraft = JSON.parse(noImage.result.content[0].text);
  assert.equal(emptyDraft.imageCount, 0);
+ const blocked = await request(`/agent/drafts/${emptyDraft.id}/confirm`, 'POST', { revision: emptyDraft.revision }, { Cookie: ownerCookie });
+ assert.equal(blocked.status, 400);
  const attach = {
   name: 'attach_project_draft_images',
   arguments: { draftId: emptyDraft.id, images: [{ data: imageData, kind: 'cover' }] },

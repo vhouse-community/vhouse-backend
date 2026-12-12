@@ -18,7 +18,7 @@ const projectPreparationArgs = preparationArgs.extend({
     "Exact model name or catalog ID of the model preparing this new project, only if known. Omit it when the client does not expose the model. Do not guess from the client name.",
   ),
 });
-const projectMediaInstructions = "If the user provided screenshots or a cover, include the file bytes in images and put the cover first. Check imageCount on a new project draft before telling the user images were attached. Use attach_project_draft_images to add files after preparing the draft. If an image could not be attached, tell the user they can add it from the review link. Include verified AI tools in aiStack.";
+const projectMediaInstructions = "Drafts can omit images, but publishing or saving edits requires at least one project image. Omit images on edits to preserve existing images. If the user provided screenshots or a cover, include the file bytes in images and put the cover first. Check imageCount on a new project draft before telling the user images were attached. Use attach_project_draft_images to add files after preparing the draft. If an image could not be attached, tell the user they can add it from the review link. Include verified AI tools in aiStack.";
 
 export function mountMcp(app: Application, oauth: AgentOAuth, actions: AgentActions, db: Database, apiKeys: AgentApiKeys) {
   // The domain schemas validate Zod-specific formats again before storing input.

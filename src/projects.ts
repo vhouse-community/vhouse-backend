@@ -56,6 +56,10 @@ export function formatProject(project: Prisma.ProjectGetPayload<{ include: Retur
   };
 }
 
+function requireProjectImage(images: readonly unknown[]) {
+  if (!images.length) throw new BadRequestException("Add at least one project image before saving.");
+}
+
 type ProjectInput = z.infer<typeof projectInput>;
 
 function projectFields(input: Omit<ProjectInput, "images" | "coOwnerHandles">, kind: string | null | undefined = input.kind) {
@@ -118,6 +122,7 @@ export class ProjectsController {
 
   async createForMaker(body: unknown, user: { id: string; handle: string }) {
     const { images = [], coOwnerHandles, ...input } = read(projectInput, body);
+    requireProjectImage(images);
     const create = images.map((image, position) => {
       if ("id" in image) throw new BadRequestException("برای پروژه تازه باید تصویر جدید اضافه کنی.");
       return { ...image, position };
@@ -157,6 +162,7 @@ export class ProjectsController {
       throw new ForbiddenException("فقط مالک اصلی می‌تواند فهرست هم‌مالکان را تغییر دهد.");
     }
 
+    requireProjectImage(images ?? existing.images);
     const coOwners = coOwnerHandles === undefined ? undefined : await this.resolveCoOwners(coOwnerHandles, user.handle);
 
     const keep = images?.flatMap((image) => "id" in image ? [image.id] : []) ?? [];
