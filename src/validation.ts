@@ -76,7 +76,7 @@ function uploadedImageBytes(maxBytes: number, error: string) {
 
 export const avatarImage = z.object({ data: uploadedImageBytes(maxAvatarBytes, avatarError) }).transform(({ data }) => data);
 
-const projectImageKind = z.enum(["mobile", "web", "tablet", "cover"]).nullable().optional();
+const projectImageKind = z.enum(["mobile", "web", "tablet", "cover", "icon"]).nullable().optional();
 export const newProjectImage = z.object({
   data: uploadedImageBytes(maxProjectImageBytes, imageError).describe("Raw base64 of a JPEG or WebP file, up to 512 KiB before encoding."),
   kind: projectImageKind,
@@ -131,9 +131,12 @@ export const projectInput = z.object({
   stage,
   website: z.union([website, z.literal("")]).optional().default(""),
   repositoryUrl: z.string().trim().max(2048).refine(isGitHubRepository, { error: "لینک کامل مخزن GitHub رو وارد کن." }).nullish(),
-  images: z.array(projectImage).max(5, "حداکثر ۵ تصویر اضافه کن.").optional().describe(
-    "Ordered project screenshots and cover (first image). For a new image send {data, kind}: raw base64 of a JPEG or WebP file, at most 512 KiB before encoding, with kind cover, web, mobile, or tablet. When editing images, include {id, kind} entries for existing project images you want to keep. Omit images to keep the gallery unchanged.",
-  ),
+  images: z.array(projectImage)
+    .refine((images) => images.filter(({ kind }) => kind !== "icon").length <= 5, { error: "حداکثر ۵ تصویر اضافه کن." })
+    .refine((images) => images.filter(({ kind }) => kind === "icon").length <= 1, { error: "فقط یک آیکون برای پروژه اضافه کن." })
+    .optional().describe(
+      "Ordered project screenshots (up to 5) plus an optional app icon. Put a website (web) or mobile app (mobile) screenshot first: it leads the gallery and the project card. For a new image send {data, kind}: raw base64 of a JPEG or WebP file, at most 512 KiB before encoding, with kind web, mobile, tablet, cover, or icon. Send at most one icon: a square app logo shown next to the project name, never in the gallery. When editing images, include {id, kind} entries for existing project images you want to keep. Omit images to keep the gallery unchanged.",
+    ),
   coOwnerHandles: z.array(handle).transform((items) => [...new Set(items)]).optional(),
   aiStack: projectStack.optional().describe(
     "Provide up to 12 project entries with unique id, name, and kind (model, harness, other, or skill). Only set primary to true on one explicitly chosen most-used model. Skills may include notes (up to 600 characters). Omit this field to let vhouse suggest the connected harness and any reported model on a new draft. An explicit list, including an empty list, overrides the suggestion.",

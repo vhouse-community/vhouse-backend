@@ -56,8 +56,8 @@ export function formatProject(project: Prisma.ProjectGetPayload<{ include: Retur
   };
 }
 
-function requireProjectImage(images: readonly unknown[]) {
-  if (!images.length) throw new BadRequestException("Add at least one project image before saving.");
+function requireProjectImage(images: readonly { kind?: string | null }[]) {
+  if (!images.some(({ kind }) => kind !== "icon")) throw new BadRequestException("Add at least one project image before saving.");
 }
 
 type ProjectInput = z.infer<typeof projectInput>;
@@ -149,7 +149,7 @@ export class ProjectsController {
     const existing = await this.database.project.findUnique({
       where: { slug },
       select: {
-        id: true, makerId: true, kind: true, images: { select: { id: true } },
+        id: true, makerId: true, kind: true, images: { select: { id: true, kind: true } },
         coOwners: { where: { id: user.id }, select: { id: true } },
       },
     });

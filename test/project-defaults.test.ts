@@ -16,3 +16,12 @@ test('unsupported classification values are still rejected', () => {
  assert.equal(projectInput.safeParse({ ...base, category: 'unexpected' }).success, false);
  assert.equal(projectInput.safeParse({ ...base, kind: 'unexpected' }).success, false);
 });
+
+test('projects keep one icon outside the five-screenshot limit', () => {
+ const screen = (n: number) => ({ id: `cm4pyxctw000${n}ys00kp5duz13`, kind: 'web' as const });
+ const icon = (n: number) => ({ id: `cm4pyxctw000${n}ys00kp5duz14`, kind: 'icon' as const });
+ const screens = [1, 2, 3, 4, 5].map(screen);
+ assert.equal(projectInput.safeParse({ ...base, images: [...screens, icon(6)] }).success, true);
+ assert.equal(projectInput.safeParse({ ...base, images: [...screens, screen(6)] }).success, false);
+ assert.equal(projectInput.safeParse({ ...base, images: [screens[0], icon(6), icon(7)] }).success, false);
+});
