@@ -48,6 +48,7 @@ model User {
   skills       String    @default("")
   lookingFor   String    @default("")
   availability String    @default("not_looking")
+  socialLinks  Json      @default("{}")
   contactUrl   String    @default("")
   aiStack      Json      @default("[]")
   avatarMimeType String?

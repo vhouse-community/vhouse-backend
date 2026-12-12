@@ -17,6 +17,14 @@ const registrationCode = z.object({ email: registration.shape.email, code: z.str
 const verificationLifetime = 10 * 60 * 1000;
 const resendDelay = 60 * 1000;
 const maxVerificationAttempts = 5;
+function socialProfile(hosts: string[]) {
+  return z.string().trim().max(2048).refine((value) => {
+    if (!/^https:\/\/[^\s\\]+$/i.test(value) || !URL.canParse(value)) return false;
+    const url = new URL(value);
+    return hosts.includes(url.hostname) && !url.port && !url.username && !url.password && url.pathname !== "/";
+  }, { error: `Use an HTTPS profile link on ${hosts[0]}.` }).optional();
+}
+
 export const profileUpdate = z.object({
   name: registration.shape.name.optional(),
   handle: registration.shape.handle.optional(),
@@ -25,6 +33,12 @@ export const profileUpdate = z.object({
   lookingFor: z.string().trim().max(500).optional(),
   availability: availability.optional(),
   contactUrl: publicContact.optional(),
+  socialLinks: z.strictObject({
+    github: socialProfile(["github.com", "www.github.com"]),
+    linkedin: socialProfile(["linkedin.com", "www.linkedin.com"]),
+    x: socialProfile(["x.com", "www.x.com", "twitter.com", "www.twitter.com"]),
+    telegram: socialProfile(["t.me"]),
+  }).optional(),
   aiStack: aiStack.optional(),
   avatar: avatarImage.nullable().optional(),
 }).refine((value) => Object.values(value).some((item) => item !== undefined), {
@@ -197,7 +211,7 @@ export class AuthController {
       throw new UnauthorizedException("کد تأیید نادرست است یا اعتبارش تمام شده است.");
     }
 
-    let user: { id: string; name: string; handle: string; bio: string; skills: string; lookingFor: string; availability: string; contactUrl: string; aiStack: unknown; avatarMimeType: string | null };
+    let user: { id: string; name: string; handle: string; bio: string; skills: string; lookingFor: string; availability: string; contactUrl: string; socialLinks: unknown; aiStack: unknown; avatarMimeType: string | null };
     try {
       user = await this.database.$transaction(async (transaction) => {
         const consumed = await transaction.emailVerification.deleteMany({

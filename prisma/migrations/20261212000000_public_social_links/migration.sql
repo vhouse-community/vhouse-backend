@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "socialLinks" JSONB NOT NULL DEFAULT '{}';

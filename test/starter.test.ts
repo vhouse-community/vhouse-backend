@@ -52,6 +52,17 @@ test("maker collaboration profiles and ideas without product links", async (t) =
   assert.equal((await request("/auth/me", "PATCH", { contactUrl: "https://name:secret@example.com" }, ownerCookie)).status, 400);
   assert.equal((await request("/auth/me", "PATCH", { availability: "anything" }, ownerCookie)).status, 400);
   assert.equal((await request("/auth/me", "PATCH", { skills: "a".repeat(201) }, ownerCookie)).status, 400);
+  const socialLinks = {
+    github: "https://github.com/maker", linkedin: "https://www.linkedin.com/in/maker",
+    x: "https://x.com/maker", telegram: "https://t.me/maker",
+  };
+  assert.deepEqual((await (await request(`/makers/${owner.handle}`)).json()).socialLinks, {});
+  assert.equal((await request("/auth/me", "PATCH", { socialLinks })).status, 401);
+  for (const github of ["javascript:alert(1)", "http://github.com/me", "https://github.com.evil.test/me",
+    "https://user@github.com/me", socialLinks.x, "https://github.com:9090/me"]) {
+    assert.equal((await request("/auth/me", "PATCH", { socialLinks: { github } }, ownerCookie)).status, 400);
+  }
+  assert.equal((await request("/auth/me", "PATCH", { socialLinks }, ownerCookie)).status, 200);
   const profileChange = await request("/auth/me", "PATCH", collaboration, ownerCookie);
   assert.equal(profileChange.status, 200);
   assert.equal((await profileChange.json()).contactUrl, collaboration.contactUrl);
@@ -66,6 +77,10 @@ test("maker collaboration profiles and ideas without product links", async (t) =
   assert.equal((await request("/auth/me", "PATCH", { aiStack: [{ id: "x", name: "Bad", kind: "framework" }] }, ownerCookie)).status, 400);
   assert.equal((await request("/auth/me", "PATCH", { aiStack: Array.from({ length: 13 }, (_, index) => ({ id: `custom/${index}`, name: `Tool ${index}`, kind: "other" })) }, ownerCookie)).status, 400);
   const publicMaker = await (await request(`/makers/${owner.handle}`)).json();
+  assert.deepEqual(publicMaker.socialLinks, socialLinks);
+  const clearedLinks = await request("/auth/me", "PATCH", { socialLinks: {} }, ownerCookie);
+  assert.equal((await clearedLinks.json()).contactUrl, collaboration.contactUrl);
+  assert.deepEqual((await (await request(`/makers/${owner.handle}`)).json()).socialLinks, {});
   assert.equal(publicMaker.skills, collaboration.skills);
   assert.equal(publicMaker.availability, "open");
   assert.deepEqual(publicMaker.aiStack, stack.slice(0, 2));
