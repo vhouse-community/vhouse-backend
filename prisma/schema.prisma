@@ -126,6 +126,7 @@ model Project {
   stage       Stage
   website     String
   repositoryUrl String?
+  links       Json      @default("[]")
   tags        Json
   aiStack     Json      @default("[]")
   art         String

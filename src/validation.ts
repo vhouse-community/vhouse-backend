@@ -131,6 +131,14 @@ export const projectInput = z.object({
   stage,
   website: z.union([website, z.literal("")]).optional().default(""),
   repositoryUrl: z.string().trim().max(2048).refine(isGitHubRepository, { error: "لینک کامل مخزن GitHub رو وارد کن." }).nullish(),
+  links: z.array(z.object({
+    url: website,
+    label: z.string().trim().max(60).default(""),
+  })).max(8, { error: "حداکثر ۸ لینک اضافه کن." })
+    .refine((links) => new Set(links.map(({ url }) => url)).size === links.length, { error: "هر لینک را فقط یک بار اضافه کن." })
+    .optional().describe(
+      "Up to 8 more places to find the project besides website: store listings (Google Play, App Store, Cafe Bazaar, Myket), a Telegram channel or bot, docs, a demo or anything else. Each entry is {url, label}; label is optional and the platform is recognised from the URL. Omit links to keep the current list; send [] to clear it.",
+    ),
   images: z.array(projectImage)
     .refine((images) => images.filter(({ kind }) => kind !== "icon").length <= 5, { error: "حداکثر ۵ تصویر اضافه کن." })
     .refine((images) => images.filter(({ kind }) => kind === "icon").length <= 1, { error: "فقط یک آیکون برای پروژه اضافه کن." })

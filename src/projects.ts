@@ -44,6 +44,7 @@ export function formatProject(project: Prisma.ProjectGetPayload<{ include: Retur
     website: project.website,
     repositoryUrl: project.repositoryUrl,
     githubUrl: projectRepository(project.repositoryUrl, project.website),
+    links: project.links as { url: string; label: string }[],
     tags: project.tags as string[],
     aiStack: project.aiStack,
     images: project.images.map(({ id, kind }) => ({ id, kind, url: `/api/projects/${encodeURIComponent(project.slug)}/images/${id}` })),
